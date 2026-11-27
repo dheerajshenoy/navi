@@ -16,7 +16,7 @@ public:
     }
 
     void gotoParent();
-    void gotoChild(QModelIndex index = QModelIndex());
+    bool gotoChild(QModelIndex index = QModelIndex());
 
     void setPath(const QString &path);
 

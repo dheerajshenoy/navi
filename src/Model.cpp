@@ -68,7 +68,6 @@ Model::data(const QModelIndex &index, int role) const
 void
 Model::setPath(const QString &path)
 {
-    qDebug() << "Model::setPath" << path;
     beginResetModel();
     m_entries.clear();
     m_path = path;
@@ -117,23 +116,22 @@ Model::gotoParent()
     setPath(parentPath);
 }
 
-void
+bool
 Model::gotoChild(QModelIndex index)
 {
-#ifdef NDEBUG
-    qDebug() << "Model::gotoChild" << index.row() << index.column();
-#endif
     if (!index.isValid())
-        return;
+        return false;
 
     const int row = index.row();
     if (row < 0 || row >= m_entries.size())
-        return;
+        return false;
 
     const Entry &entry = m_entries[row];
     if (entry.type != DT_DIR)
-        return;
+        return false;
 
     const QString childPath = QDir(m_path).filePath(entry.name);
     setPath(childPath);
+
+    return true;
 }
