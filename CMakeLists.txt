@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.16)
+project(navi)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+set(CMAKE_AUTOUIC ON)
+
+find_package(Qt6 COMPONENTS Core Gui Widgets REQUIRED)
+
+
+add_executable(${PROJECT_NAME}
+    src/main.cpp
+    src/Navi.cpp
+    src/Model.cpp
+    src/ListView.cpp
+
+    include/ListView.hpp
+    include/Model.hpp
+    include/Navi.hpp
+)
+
+target_include_directories(${PROJECT_NAME} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+
+target_link_libraries(${PROJECT_NAME} PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+)

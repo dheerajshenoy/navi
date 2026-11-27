@@ -1,0 +1,57 @@
+- Custom toolbars, menus and buttons, endless nesting, any position in the GUI
+- Custom commands with editor (for embedding scripts and multi line "batch" operations)
+- Custom context menus with custom sub menus for any file type
+- Command editor with "test" / preview functionality
+- Menus which populate with folder content automatically (dynamic bookmarks)
+- Scripting API and events to control all the windows / file listings / preview panes / selected files in source and destination
+- Split view with multi row tab bar for each view
+- Vertical tab bar for each view (at the top tabs do not have enough space to show longer paths if more than 2 tabs are open)
+- Customizable tab title (full path, folder name only, prefix with drive label, custom pattern using placeholders etc.)
+- Preview pane not(!) using "images" to preview text files (like all the other rather useless GUI file managers on Linux)
+- Preview pane showing pictures I can zoom into and select a region and choose "copy" or "print" or "properties" from the context menu in the preview
+- Allow to lock preview pane (so it keeps showing the same content while browsing other files)
+- Update preview pane when switching focus between file listings
+- Preview pane showing PDF files and other documents I can actually flip pages in and copy text from
+- Preview pane showing folder content as you wish (summary, images, custom information)
+- Metadata edit pane (also bulk mode, like apply "Modification Date" to the 10 selected files)
+- Log panel (what was deleted, copied, script output, ftp connection errors and so on)
+- Undo file operations (multi undo preferred)
+- Show thumbnails of files with some metadata when replace / merge folder conflicts come up (with custom command / option integration to help resolve these)
+- Custom columns (via the scripting API) to show custom information read from files and folders
+- Columns with sizing options like "auto expand", "fixed width" combined with optional max-width in pixels and percent
+- Flat view (show all files and folders in a folder structure, but not nested)
+- Filter current view by regex or pattern (global setting, folder scope setting and dynamic)
+- File collections (virtual folders you can collect other files and folders into before mass copying e.g.)
+- Auto calc folder sizes and on demand
+- Custom multi line labels for thumbnail view
+- Details view with thumbnail column
+- Columns, columns, columns (relative age, most recent files, show number of files in folders, file metadata etc.)
+- Split view in horizontal and vertical mode (you need file listings above each other if you have long file names, many columns enabled)
+- Allow for independent preview panes and tree views for each file listing
+- Toggle bookmarks bar, tree view, preview pane, meta data pane by hotkey or whatever the script is asking for when "onEnterFolder()" is triggered
+- Full dragndrop between file listing in any window, to bookmarks bar, path bar, between tab bars, left, right, desktop, folders and even "into" files
+- Find file / folder as you type in current listing
+- File indexer integration for global and instant file search
+- Multi threaded file operations and internals (required for scripting as well)
+- Full keyboard control (including switching between current and previously used tab "Alt-Tab" for file manager tabs)
+- "Copy Add" to add to files already in "clipboard"
+- Rename in bulk by pattern, GUI, pre-recorded makro and multi cursor edit
+- Rename presets (also offer "last and recent renames" for repetition, placeholders to inject dates, column data, file metadata)
+- Multi line, resizable folder creation dialog with support for creating nested folders using placeholders at the same time (for date-stamps e.g.)
+- Custom tooltips / info-tips with thumbnail and "metadata" support pulled from any column (scripted or internal column)
+- Fully customizable colours, fonts, line height(!), padding, icons, label colours, selection colours for source / destination including list item backgrounds etc.
+- Option to not(!) show icons in details mode, coloured items based on file type is very more useful
+- DBUS or any other integration to be able to control and "read out" the file managers windows / lists and selected files from the outside
+- GUI toolkit integration of any kind to create custom dialogs and logic
+- Provide events like "onRename()" so you can auto-rename existing side-car files with same base file name, but different extension (e.g.)
+- Portable mode (run from USB, network and so on with all settings, menus, buttons, scripts and tools being integrated staying "intact")
+- Folder formats not only remembered by "path", make them apply-able
+- Allow sorting of files by "creation date" in reverse, while folders stay alphabetically ordered at the top
+- Define a "Default Layout", remember open file manager windows and all their opened tabs, panes (layout) on restart
+- Little things like: Allow double click on lister background to "Go Up" (lister background is also the line of the file, which is not showing file name or other information)
+- Allow file listing or tab to "lock" in path, any folder you "double click" in there will spawn a new tab
+- Allow selection and "Copy as Text" on whatever the file listing is currently showing (file names, column values and so on)
+- Allow copy of text from item tooltips
+- Allow to minimize running processes and collect them in a "jobs" bar somewhere.
+- Allow to manage and queue all the currently running copy, move, delete, convert, script-operations etc.
+- Custom status bar information and layout for each file listing, supporting all placeholders and variables (scripted or internal)
