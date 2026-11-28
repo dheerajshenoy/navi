@@ -1,5 +1,19 @@
 # TODO
 
+## High Priority
+
+- [ ] Previews
+    - [ ] PDF
+    - [ ] DjVu
+- [ ] Operations
+    - [x] Mark
+    - [ ] Copy
+    - [ ] Paste
+    - [ ] Trash
+    - [ ] Delete
+
+## Medium Priority
+
 - [ ] Custom toolbars, menus and buttons, endless nesting, any position in the GUI
 - [ ] Custom commands with editor (for embedding scripts and multi line "batch" operations)
 - [ ] Custom context menus with custom sub menus for any file type
