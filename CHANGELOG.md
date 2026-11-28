@@ -11,6 +11,7 @@
 - Status bar showing the current entry's name, size, modification time and type.
 - `Util::formatSize` / `Util::formatTime` (libc only): `1.5 KiB`, and `14:05` / `Nov  3 09:07` / `Nov  3 2024`.
 - `open` (`o`) and `refresh` commands; `toggle_hidden` bound to `.`.
+- Marking entries (`<Space>` toggles): marks are kept by full path in the model, so they survive reloads and navigating to other folders.
 - `Model::NameRole`: the plain file name, without the display-only trailing `/`.
 
 ### Changed

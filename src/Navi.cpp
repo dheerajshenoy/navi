@@ -170,6 +170,7 @@ Navi::initShortcuts()
             it->second(count);
     });
 
+    m_keys->bind("<Space>", "toggle_mark");
     m_keys->bind("h", "goto_parent");
     m_keys->bind("j", "highlight_next");
     m_keys->bind("k", "highlight_prev");
@@ -324,6 +325,12 @@ Navi::onSearchRequested()
 void
 Navi::initCommandMap()
 {
+    m_commandMap["toggle_mark"] = [this](int count)
+    {
+        (void)count;
+        m_model->toggleMark(m_view->currentIndex());
+    };
+
     m_commandMap["goto_parent"] = [this](int count)
     {
         (void)count;

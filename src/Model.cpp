@@ -6,10 +6,7 @@ extern "C"
 #include <sys/stat.h>
 }
 
-#include "Util.hpp"
-
-#include <QPointer>
-#include <QPromise>
+#include <QColor>
 #include <QtConcurrent/QtConcurrent>
 
 Model::Model(QObject *parent) : QAbstractItemModel(parent)
@@ -73,17 +70,28 @@ Model::data(const QModelIndex &index, int role) const
     switch (role)
     {
         case Qt::DisplayRole:
-            // directories are shown with a trailing slash; the stored name
-            // stays plain (use NameRole for the real file name)
             return entry.type == DT_DIR ? entry.name + "/" : entry.name;
+
         case NameRole:
             return entry.name;
+
         case TypeRole:
             return entry.type;
+
         case SizeRole:
             return QVariant::fromValue(entry.size);
+
         case MtimeRole:
             return QVariant::fromValue(entry.mtime);
+
+        case MarkedRole:
+            return m_markedHere.contains(entry.name);
+
+        case Qt::BackgroundRole:
+            return m_markedHere.contains(entry.name)
+                       ? QVariant(QColor(0, 0, 255, 50))
+                       : QVariant();
+
         default:
             return QVariant();
     }
@@ -217,7 +225,16 @@ Model::onEntriesLoaded()
     rebuildVisibleEntries();
     endResetModel();
 
-    // -1 (not found / nothing pending) lets the view pick its first visible row
+    // Rebuild the set of marked entries in this directory
+    // to avoid QString operations in data() and isMarked() for every paint
+    // call.
+    m_markedHere.clear();
+    for (const Entry &e : m_allEntries)
+        if (m_marks.contains(markKey(e.name)))
+            m_markedHere.insert(e.name);
+
+    // -1 (not found / nothing pending) lets the view pick its first visible
+    // row
     const int row = m_pendingSelect.isEmpty() ? -1 : rowOf(m_pendingSelect);
     m_pendingSelect.clear();
     emit rowReady(row);
@@ -232,8 +249,9 @@ Model::asyncLoadMetadata()
     const int gen     = ++m_metadataGen;
     const QString dir = m_path;
 
-    // The worker gets its own snapshot; it must not touch m_allEntries, which
-    // the GUI thread keeps modifying. (QString copies are cheap: shared data.)
+    // The worker gets its own snapshot; it must not touch m_allEntries,
+    // which the GUI thread keeps modifying. (QString copies are cheap:
+    // shared data.)
     std::vector<Entry> snapshot = m_allEntries;
 
     auto future = QtConcurrent::run(
@@ -280,4 +298,34 @@ Model::onMetadataLoaded()
         emit dataChanged(index(0, 0),
                          index(int(m_entries.size()) - 1, columnCount() - 1),
                          {SizeRole, MtimeRole});
+}
+
+QString
+Model::markKey(const QString &name) const
+{
+    return m_path.endsWith('/') ? m_path + name : m_path + "/" + name;
+}
+
+void
+Model::toggleMark(const QModelIndex &index)
+{
+    if (!index.isValid())
+        return;
+
+    const int row = index.row();
+    if (row < 0 || row >= int(m_entries.size()))
+        return;
+
+    const QString &name = m_entries[row].name;
+    if (m_markedHere.contains(name))
+    {
+        m_markedHere.remove(name);
+        m_marks.remove(markKey(name));
+    }
+    else
+    {
+        m_markedHere.insert(name);
+        m_marks.insert(markKey(name));
+    }
+    emit dataChanged(index, index, {MarkedRole, Qt::BackgroundRole});
 }

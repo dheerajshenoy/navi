@@ -4,6 +4,7 @@
 
 #include <QAbstractItemModel>
 #include <QFutureWatcher>
+#include <QSet>
 
 class Model : public QAbstractItemModel
 {
@@ -11,10 +12,11 @@ class Model : public QAbstractItemModel
 public:
     enum Roles
     {
-        TypeRole  = Qt::UserRole,
-        SizeRole  = Qt::UserRole + 1,
-        MtimeRole = Qt::UserRole + 2,
-        NameRole  = Qt::UserRole + 3, // plain file name, no trailing '/'
+        TypeRole   = Qt::UserRole,
+        SizeRole   = Qt::UserRole + 1,
+        MtimeRole  = Qt::UserRole + 2,
+        NameRole   = Qt::UserRole + 3,
+        MarkedRole = Qt::UserRole + 4,
     };
 
     Model(QObject *parent = nullptr);
@@ -50,6 +52,10 @@ public:
         return index.isValid() ? &m_entries.at(index.row()) : nullptr;
     }
 
+    void toggleMark(const QModelIndex &index);
+
+    bool isMarked(const Entry &entry) const;
+
 signals:
     void dirLoaded();
     void rowReady(int row);
@@ -60,6 +66,7 @@ private:
     void onMetadataLoaded();
     void onEntriesLoaded();
     void rebuildVisibleEntries();
+    QString markKey(const QString &name) const;
 
 private:
     QString m_path;
@@ -70,4 +77,6 @@ private:
     QFutureWatcher<std::vector<Entry>> *m_metadataWatcher = nullptr;
     QString m_pendingSelect;
     std::atomic<int> m_metadataGen = 0;
+    QSet<QString> m_marks;      // absolute paths, kept across directories
+    QSet<QString> m_markedHere; // plain names marked in m_path (for data())
 };
