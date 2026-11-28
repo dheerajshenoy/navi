@@ -29,8 +29,9 @@ protected:
     {
         QPainter p(this);
         const QRect r = contentsRect();
-        p.drawText(r, int(alignment()),
-                   fontMetrics().elidedText(text(), Qt::ElideMiddle, r.width()));
+        p.drawText(
+            r, int(alignment()),
+            fontMetrics().elidedText(text(), Qt::ElideMiddle, r.width()));
     }
 };
 
@@ -39,10 +40,14 @@ typeName(uint8_t type)
 {
     switch (type)
     {
-        case DT_DIR: return "dir";
-        case DT_REG: return "file";
-        case DT_LNK: return "link";
-        default:     return "other";
+        case DT_DIR:
+            return "dir";
+        case DT_REG:
+            return "file";
+        case DT_LNK:
+            return "link";
+        default:
+            return "other";
     }
 }
 
@@ -67,8 +72,8 @@ StatusBar::addColumn(const QString &widestText, Qt::Alignment align)
     auto *label = new QLabel(this);
     label->setAlignment(align | Qt::AlignVCenter);
     label->setContentsMargins(6, 0, 6, 0);
-    label->setFixedWidth(label->fontMetrics().horizontalAdvance(widestText)
-                         + 12 + 4);
+    label->setFixedWidth(label->fontMetrics().horizontalAdvance(widestText) + 12
+                         + 4);
     addPermanentWidget(label);
     return label;
 }

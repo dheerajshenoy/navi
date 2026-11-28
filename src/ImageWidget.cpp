@@ -35,8 +35,8 @@ ImageWidget::paintEvent(QPaintEvent *event)
     // Rebuild only when the size changed (or the image was replaced)
     if (m_cache.isNull() || m_cacheSize != target)
     {
-        m_cache = QPixmap::fromImage(m_image.scaled(
-            target, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        m_cache = QPixmap::fromImage(m_image.scaled(target, Qt::KeepAspectRatio,
+                                                    Qt::SmoothTransformation));
         m_cache.setDevicePixelRatio(dpr);
         m_cacheSize = target;
     }

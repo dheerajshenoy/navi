@@ -36,24 +36,40 @@ specialNameForKey(int key)
 {
     switch (key)
     {
-        case Qt::Key_Escape:    return "Esc";
+        case Qt::Key_Escape:
+            return "Esc";
         case Qt::Key_Return:
-        case Qt::Key_Enter:     return "CR";
+        case Qt::Key_Enter:
+            return "CR";
         case Qt::Key_Tab:
-        case Qt::Key_Backtab:   return "Tab";
-        case Qt::Key_Backspace: return "BS";
-        case Qt::Key_Space:     return "Space";
-        case Qt::Key_Up:        return "Up";
-        case Qt::Key_Down:      return "Down";
-        case Qt::Key_Left:      return "Left";
-        case Qt::Key_Right:     return "Right";
-        case Qt::Key_Home:      return "Home";
-        case Qt::Key_End:       return "End";
-        case Qt::Key_PageUp:    return "PgUp";
-        case Qt::Key_PageDown:  return "PgDn";
-        case Qt::Key_Delete:    return "Del";
-        case Qt::Key_Insert:    return "Ins";
-        default:                return {};
+        case Qt::Key_Backtab:
+            return "Tab";
+        case Qt::Key_Backspace:
+            return "BS";
+        case Qt::Key_Space:
+            return "Space";
+        case Qt::Key_Up:
+            return "Up";
+        case Qt::Key_Down:
+            return "Down";
+        case Qt::Key_Left:
+            return "Left";
+        case Qt::Key_Right:
+            return "Right";
+        case Qt::Key_Home:
+            return "Home";
+        case Qt::Key_End:
+            return "End";
+        case Qt::Key_PageUp:
+            return "PgUp";
+        case Qt::Key_PageDown:
+            return "PgDn";
+        case Qt::Key_Delete:
+            return "Del";
+        case Qt::Key_Insert:
+            return "Ins";
+        default:
+            return {};
     }
 }
 

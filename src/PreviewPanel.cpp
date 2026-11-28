@@ -4,10 +4,10 @@
 
 #include <QFile>
 #include <QImageReader>
-#include <QtConcurrent/QtConcurrent>
 #include <QLabel>
 #include <QMimeDatabase>
 #include <QTextEdit>
+#include <QtConcurrent/QtConcurrent>
 
 PreviewPanel::PreviewPanel(QWidget *parent) : QStackedWidget(parent)
 {

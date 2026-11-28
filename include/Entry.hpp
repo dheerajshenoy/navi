@@ -5,7 +5,7 @@
 struct Entry
 {
     QString name;
-    uint8_t type = 0;
-    int64_t size = -1;
+    uint8_t type  = 0;
+    int64_t size  = -1;
     int64_t mtime = -1;
 };

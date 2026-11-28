@@ -24,8 +24,8 @@ formatSize(int64_t bytes)
     }
 
     static constexpr const char *units[] = {"KiB", "MiB", "GiB", "TiB", "PiB"};
-    double value = double(bytes);
-    int unit     = -1;
+    double value                         = double(bytes);
+    int unit                             = -1;
     while (value >= 1024.0 && unit < 4)
     {
         value /= 1024.0;

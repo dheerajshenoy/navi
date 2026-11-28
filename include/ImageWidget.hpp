@@ -17,6 +17,6 @@ protected:
 
 private:
     QImage m_image;
-    QPixmap m_cache;     // m_image scaled to m_cacheSize
-    QSize m_cacheSize;   // in device pixels
+    QPixmap m_cache;   // m_image scaled to m_cacheSize
+    QSize m_cacheSize; // in device pixels
 };

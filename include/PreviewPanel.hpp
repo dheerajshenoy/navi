@@ -28,7 +28,7 @@ private:
     QString m_imagePath; // path the in-flight image load is for
     QFutureWatcher<QImage> *m_imageWatcher = nullptr;
 
-    QWidget *m_emptyWidget = nullptr;
-    QTextEdit *m_textEdit  = nullptr;
-    ImageWidget *m_imageWidget   = nullptr;
+    QWidget *m_emptyWidget     = nullptr;
+    QTextEdit *m_textEdit      = nullptr;
+    ImageWidget *m_imageWidget = nullptr;
 };
