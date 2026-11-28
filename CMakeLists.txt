@@ -22,6 +22,7 @@ add_executable(${PROJECT_NAME}
     src/PreviewPanel.cpp
     src/SearchBar.cpp
     src/ImageWidget.cpp
+    src/StatusBar.cpp
 
     include/TableView.hpp
     include/Model.hpp
@@ -31,6 +32,7 @@ add_executable(${PROJECT_NAME}
     include/PreviewPanel.hpp
     include/SearchBar.hpp
     include/ImageWidget.hpp
+    include/StatusBar.hpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

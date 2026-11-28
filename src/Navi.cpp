@@ -4,6 +4,7 @@
 #include "PathBar.hpp"
 #include "PreviewPanel.hpp"
 #include "SearchBar.hpp"
+#include "StatusBar.hpp"
 #include "TableView.hpp"
 
 #include <QDir>
@@ -44,6 +45,7 @@ Navi::initUI()
     m_pathBar           = new PathBar(this);
     m_view              = new TableView(this);
     m_previewPanel      = new PreviewPanel(this);
+    m_statusBar         = new StatusBar(this);
     m_searchBar         = new SearchBar(this);
     m_searchBar->hide();
 
@@ -54,7 +56,9 @@ Navi::initUI()
 
     splitter->setStretchFactor(0, 1);
 
-    layout->setContentsMargins(0, 0, 0, 0);
+    setStatusBar(m_statusBar);
+
+    // layout->setContentsMargins(0, 0, 0, 0);
 
     layout->addWidget(m_pathBar);
     layout->addWidget(splitter, 1);
@@ -96,6 +100,9 @@ Navi::initConnections()
         m_view->setCurrentIndex(idx);
         m_view->scrollTo(idx, QAbstractItemView::PositionAtCenter);
     });
+
+    // Size/mtime arrive after the listing (pass 2): refresh the status bar
+    connect(m_model, &Model::dataChanged, this, &Navi::refreshStatusBar);
 
     connect(m_pathBar, &PathBar::pathRequested, this,
             [this](const QString &path) { m_model->setPath(path); });
@@ -272,6 +279,14 @@ Navi::handleCurrentIndexChanged(const QModelIndex &current,
     m_previewPanel->setPath(
         m_model->path() + "/"
         + m_model->data(current, Model::NameRole).toString());
+
+    m_statusBar->setEntry(m_model->entry(current));
+}
+
+void
+Navi::refreshStatusBar()
+{
+    m_statusBar->setEntry(m_model->entry(m_view->currentIndex()));
 }
 
 void

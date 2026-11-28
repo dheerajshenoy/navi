@@ -45,12 +45,19 @@ public:
     }
     void setShowHidden(bool show);
 
+    const Entry *entry(const QModelIndex &index) const
+    {
+        return index.isValid() ? &m_entries.at(index.row()) : nullptr;
+    }
+
 signals:
     void dirLoaded();
     void rowReady(int row);
 
 private:
     void asyncLoadEntries(const QString &path);
+    void asyncLoadMetadata();
+    void onMetadataLoaded();
     void onEntriesLoaded();
     void rebuildVisibleEntries();
 
@@ -58,7 +65,9 @@ private:
     QString m_path;
     std::vector<Entry> m_allEntries; // everything read from disk, sorted
     std::vector<Entry> m_entries;    // rows shown in the view
-    bool m_showHidden                                   = false;
-    QFutureWatcher<std::vector<Entry>> *m_futureWatcher = nullptr;
+    bool m_showHidden                                     = false;
+    QFutureWatcher<std::vector<Entry>> *m_futureWatcher   = nullptr;
+    QFutureWatcher<std::vector<Entry>> *m_metadataWatcher = nullptr;
     QString m_pendingSelect;
+    std::atomic<int> m_metadataGen = 0;
 };

@@ -1,15 +1,26 @@
 #include "Model.hpp"
 
+extern "C"
+{
+#include <dirent.h>
+#include <sys/stat.h>
+}
+
+#include "Util.hpp"
+
 #include <QPointer>
 #include <QPromise>
 #include <QtConcurrent/QtConcurrent>
-#include <dirent.h>
 
 Model::Model(QObject *parent) : QAbstractItemModel(parent)
 {
-    m_futureWatcher = new QFutureWatcher<std::vector<Entry>>(this);
+    m_futureWatcher   = new QFutureWatcher<std::vector<Entry>>(this);
+    m_metadataWatcher = new QFutureWatcher<std::vector<Entry>>(this);
+
     connect(m_futureWatcher, &QFutureWatcher<std::vector<Entry>>::finished,
             this, &Model::onEntriesLoaded);
+    connect(m_metadataWatcher, &QFutureWatcher<std::vector<Entry>>::finished,
+            this, &Model::onMetadataLoaded);
 }
 
 Model::~Model() {}
@@ -72,7 +83,7 @@ Model::data(const QModelIndex &index, int role) const
         case SizeRole:
             return QVariant::fromValue(entry.size);
         case MtimeRole:
-            return entry.mtime;
+            return QVariant::fromValue(entry.mtime);
         default:
             return QVariant();
     }
@@ -81,6 +92,7 @@ Model::data(const QModelIndex &index, int role) const
 void
 Model::setPath(const QString &path, const QString &select)
 {
+    ++m_metadataGen; // abandon any metadata scan of the old directory
     beginResetModel();
     m_allEntries.clear();
     m_entries.clear();
@@ -211,4 +223,61 @@ Model::onEntriesLoaded()
     emit rowReady(row);
 
     emit dirLoaded();
+    asyncLoadMetadata();
+}
+
+void
+Model::asyncLoadMetadata()
+{
+    const int gen     = ++m_metadataGen;
+    const QString dir = m_path;
+
+    // The worker gets its own snapshot; it must not touch m_allEntries, which
+    // the GUI thread keeps modifying. (QString copies are cheap: shared data.)
+    std::vector<Entry> snapshot = m_allEntries;
+
+    auto future = QtConcurrent::run(
+        [this, gen, dir, entries = std::move(snapshot)]() mutable
+    {
+        for (Entry &e : entries)
+        {
+            if (m_metadataGen != gen)
+                return std::vector<Entry>(); // newer load started, give up
+
+            struct stat st;
+            if (stat((dir + "/" + e.name).toUtf8().constData(), &st) == 0)
+            {
+                e.size  = st.st_size;
+                e.mtime = st.st_mtime;
+            }
+        }
+        return std::move(entries);
+    });
+
+    m_metadataWatcher->setFuture(future);
+}
+
+void
+Model::onMetadataLoaded()
+{
+    const std::vector<Entry> loaded = m_metadataWatcher->result();
+    if (loaded.empty() || loaded.size() != m_allEntries.size())
+        return; // cancelled, or the directory changed underneath us
+
+    // Update in place: a model reset here would throw away the current
+    // index / selection that rowReady() just set.
+    for (size_t i = 0; i < loaded.size(); ++i)
+    {
+        if (m_allEntries[i].name != loaded[i].name)
+            return; // different listing, discard
+        m_allEntries[i].size  = loaded[i].size;
+        m_allEntries[i].mtime = loaded[i].mtime;
+    }
+
+    // Same rows as before, so no reset needed
+    rebuildVisibleEntries();
+    if (!m_entries.empty())
+        emit dataChanged(index(0, 0),
+                         index(int(m_entries.size()) - 1, columnCount() - 1),
+                         {SizeRole, MtimeRole});
 }
