@@ -3,9 +3,11 @@
 #include "Entry.hpp"
 
 #include <QAbstractItemModel>
+#include <QFutureWatcher>
 
 class Model : public QAbstractItemModel
 {
+    Q_OBJECT
 public:
     Model(QObject *parent = nullptr);
     ~Model();
@@ -15,11 +17,10 @@ public:
         return m_path;
     }
 
-    void gotoParent();
-    bool gotoChild(QModelIndex index = QModelIndex());
+    void gotoParent(const QModelIndex &hlIndex = QModelIndex());
+    bool gotoChild(const QModelIndex &index = QModelIndex());
 
-    void setPath(const QString &path);
-
+    void setPath(const QString &path, const QString &select = QString());
     QModelIndex index(int row, int column,
                       const QModelIndex &parent = QModelIndex()) const override;
     QModelIndex parent(const QModelIndex &index) const override;
@@ -28,12 +29,18 @@ public:
     QVariant data(const QModelIndex &index,
                   int role = Qt::DisplayRole) const override;
 
+    int rowOf(const QString &name) const;
+signals:
+    void dirLoaded();
+    void rowReady(int row);
+
 private:
     void asyncLoadEntries(const QString &path);
+    void onEntriesLoaded();
 
 private:
     QString m_path;
     std::vector<Entry> m_entries;
-    std::shared_ptr<std::atomic<int64_t>> m_gen
-        = std::make_shared<std::atomic<int64_t>>(0);
+    QFutureWatcher<std::vector<Entry>> *m_futureWatcher = nullptr;
+    QString m_pendingSelect;
 };

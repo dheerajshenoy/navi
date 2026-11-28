@@ -16,11 +16,17 @@ add_executable(${PROJECT_NAME}
     src/main.cpp
     src/Navi.cpp
     src/Model.cpp
-    src/ListView.cpp
+    src/TableView.cpp
+    src/PathBar.cpp
+    src/PreviewPanel.cpp
+    src/SearchBar.cpp
 
-    include/ListView.hpp
+    include/TableView.hpp
     include/Model.hpp
     include/Navi.hpp
+    include/PathBar.hpp
+    include/PreviewPanel.hpp
+    include/SearchBar.hpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

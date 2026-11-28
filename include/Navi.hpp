@@ -2,7 +2,12 @@
 
 #include <QMainWindow>
 
-class ListView;
+class ModelFilter;
+class SearchBar;
+class TableView;
+class PreviewPanel;
+class PathBar;
+
 #include "Model.hpp"
 
 class Navi : public QMainWindow
@@ -27,8 +32,14 @@ private:
     void initUI();
     void initConnections();
     void initShortcuts();
+    void handleCurrentIndexChanged(const QModelIndex &current,
+                                   const QModelIndex &previous);
 
 private:
-    ListView *m_listView = nullptr;
-    Model *m_model       = nullptr;
+    TableView *m_listView        = nullptr;
+    Model *m_model               = nullptr;
+    ModelFilter *m_proxy         = nullptr;
+    PreviewPanel *m_previewPanel = nullptr;
+    PathBar *m_pathBar           = nullptr;
+    SearchBar *m_searchBar       = nullptr;
 };

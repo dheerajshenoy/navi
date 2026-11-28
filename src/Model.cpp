@@ -5,7 +5,12 @@
 #include <QtConcurrent/QtConcurrent>
 #include <dirent.h>
 
-Model::Model(QObject *parent) : QAbstractItemModel(parent) {}
+Model::Model(QObject *parent) : QAbstractItemModel(parent)
+{
+    m_futureWatcher = new QFutureWatcher<std::vector<Entry>>(this);
+    connect(m_futureWatcher, &QFutureWatcher<std::vector<Entry>>::finished,
+            this, &Model::onEntriesLoaded);
+}
 
 Model::~Model() {}
 
@@ -66,58 +71,75 @@ Model::data(const QModelIndex &index, int role) const
 }
 
 void
-Model::setPath(const QString &path)
+Model::setPath(const QString &path, const QString &select)
 {
     beginResetModel();
     m_entries.clear();
     m_path = path;
     endResetModel();
 
-    const int64_t gen = m_gen->fetch_add(1) + 1;
-
-    if (DIR *d = opendir(path.toUtf8().constData()))
-    {
-        std::vector<Entry> entries;
-        while (dirent *entry = readdir(d))
-        {
-            if (entry->d_name[0] == '.' && entry->d_name[1] == 0)
-                continue;
-            if (entry->d_name[0] == '.' && entry->d_name[1] == '.'
-                && entry->d_name[2] == 0)
-                continue;
-
-            Entry e;
-            e.name = QString::fromUtf8(entry->d_name);
-            e.type = entry->d_type;
-            entries.push_back(e);
-        }
-        closedir(d);
-
-        beginResetModel();
-        m_entries = std::move(entries);
-        endResetModel();
-    }
-
-    // asyncLoadEntries(path);
+    m_pendingSelect = select;
+    asyncLoadEntries(path);
 }
 
 void
 Model::asyncLoadEntries(const QString &path)
 {
+    auto future = QtConcurrent::run([path]() -> std::vector<Entry>
+    {
+        std::vector<Entry> entries;
+
+        if (DIR *d = opendir(path.toUtf8().constData()))
+        {
+            while (dirent *entry = readdir(d))
+            {
+                if (entry->d_name[0] == '.' && entry->d_name[1] == 0)
+                    continue;
+                if (entry->d_name[0] == '.' && entry->d_name[1] == '.'
+                    && entry->d_name[2] == 0)
+                    continue;
+
+                Entry e;
+                e.type       = entry->d_type;
+                QString name = QString::fromUtf8(entry->d_name);
+                if (e.type == DT_DIR)
+                    name = QString::fromUtf8(entry->d_name) + "/";
+                e.name = name;
+                entries.push_back(e);
+            }
+            closedir(d);
+        }
+
+        // Sort entries: directories first, then files, both alphabetically
+        std::sort(entries.begin(), entries.end(),
+                  [](const Entry &a, const Entry &b)
+        {
+            const bool ad = a.type == DT_DIR, bd = b.type == DT_DIR;
+            if (ad != bd)
+                return ad;
+            return a.name < b.name;
+        });
+
+        return entries;
+    });
+
+    m_futureWatcher->setFuture(future);
 }
 
 void
-Model::gotoParent()
+Model::gotoParent(const QModelIndex &index)
 {
-    if (m_path.isEmpty())
+    QDir dir(m_path);
+    const QString leaving
+        = dir.dirName() + (dir.dirName().isEmpty() ? "" : "/");
+    if (!dir.cdUp())
         return;
 
-    const QString parentPath = QFileInfo(m_path).absolutePath();
-    setPath(parentPath);
+    setPath(dir.absolutePath(), leaving);
 }
 
 bool
-Model::gotoChild(QModelIndex index)
+Model::gotoChild(const QModelIndex &index)
 {
     if (!index.isValid())
         return false;
@@ -130,8 +152,48 @@ Model::gotoChild(QModelIndex index)
     if (entry.type != DT_DIR)
         return false;
 
-    const QString childPath = QDir(m_path).filePath(entry.name);
-    setPath(childPath);
+    QDir dir(m_path);
+    if (!dir.cd(entry.name))
+        return false;
 
+    setPath(dir.absolutePath());
     return true;
+}
+
+int
+Model::rowOf(const QString &name) const
+{
+    for (size_t i = 0; i < m_entries.size(); ++i)
+        if (m_entries[i].name == name)
+            return int(i);
+    return -1;
+}
+
+void
+Model::onEntriesLoaded()
+{
+    auto entries = m_futureWatcher->result();
+
+    beginResetModel();
+    m_entries = std::move(entries);
+    endResetModel();
+
+    if (!m_pendingSelect.isEmpty())
+    {
+        for (int i = 0; i < int(m_entries.size()); ++i)
+        {
+            if (m_entries[i].name == m_pendingSelect)
+            {
+                emit rowReady(i);
+                break;
+            }
+        }
+        m_pendingSelect.clear();
+    }
+    else
+    {
+        emit rowReady(0);
+    }
+
+    emit dirLoaded();
 }
