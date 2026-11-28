@@ -12,6 +12,12 @@ public:
     void highlightNext();
     void highlightPrev();
 
+    // Disable the built-in type-to-select; keys go through KeyHandler instead
+    void keyboardSearch(const QString &search) override
+    {
+        Q_UNUSED(search);
+    }
+
 signals:
     void currentIndexChanged(const QModelIndex &current,
                              const QModelIndex &previous);
