@@ -23,6 +23,9 @@ add_executable(${PROJECT_NAME}
     src/SearchBar.cpp
     src/ImageWidget.cpp
     src/StatusBar.cpp
+    src/TabWidget.cpp
+    src/MarkList.cpp
+    src/CommandBar.cpp
 
     include/TableView.hpp
     include/Model.hpp
@@ -33,6 +36,9 @@ add_executable(${PROJECT_NAME}
     include/SearchBar.hpp
     include/ImageWidget.hpp
     include/StatusBar.hpp
+    include/TabWidget.hpp
+    include/MarkList.hpp
+    include/CommandBar.hpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

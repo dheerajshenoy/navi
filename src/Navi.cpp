@@ -1,14 +1,18 @@
 #include "Navi.hpp"
 
+#include "CommandBar.hpp"
 #include "KeyHandler.hpp"
+#include "MarkList.hpp"
 #include "PathBar.hpp"
 #include "PreviewPanel.hpp"
 #include "SearchBar.hpp"
 #include "StatusBar.hpp"
+#include "TabWidget.hpp"
 #include "TableView.hpp"
 
 #include <QDesktopServices>
 #include <QDir>
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QSplitter>
@@ -49,6 +53,10 @@ Navi::initUI()
     m_statusBar         = new StatusBar(this);
     m_searchBar         = new SearchBar(this);
     m_searchBar->hide();
+    m_commandBar = new CommandBar(this);
+    m_commandBar->hide();
+    m_markList  = new MarkList(this);
+    m_tabWidget = new TabWidget(this);
 
     QSplitter *splitter = new QSplitter(Qt::Horizontal, this);
 
@@ -59,11 +67,10 @@ Navi::initUI()
 
     setStatusBar(m_statusBar);
 
-    // layout->setContentsMargins(0, 0, 0, 0);
-
     layout->addWidget(m_pathBar);
-    layout->addWidget(splitter, 1);
+    layout->addWidget(m_tabWidget, 1);
     layout->addWidget(m_searchBar);
+    layout->addWidget(m_commandBar);
     widget->setLayout(layout);
     setCentralWidget(widget);
 
@@ -75,17 +82,24 @@ Navi::initUI()
         m_model->setPath(QDir::homePath(), "");
 
     m_view->setModel(m_model);
-
     m_view->setFocusPolicy(Qt::StrongFocus);
+
+    m_tabWidget->addTab(splitter, m_model->path());
 }
 
 void
 Navi::initConnections()
 {
+    connect(m_tabWidget, &TabWidget::tabCloseRequested, this,
+            &Navi::onTabCloseRequested);
+
     connect(m_view, &TableView::clicked, this, &Navi::gotoChild);
     connect(m_model, &Model::dirLoaded, this, [this]()
     {
         m_pathBar->setPath(m_model->path());
+        const QString dirName = QDir(m_model->path()).dirName();
+        m_tabWidget->setTabText(0,
+                                dirName.isEmpty() ? m_model->path() : dirName);
         // matches point at rows of the previous directory
         m_searchMatchIndexes.clear();
         m_searchCurrentIndex = -1;
@@ -133,6 +147,37 @@ Navi::initConnections()
         }
         focusView();
     });
+
+    connect(m_commandBar, &CommandBar::accepted, this, [this]()
+    {
+        QLineEdit *lineEdit = m_commandBar->findChild<QLineEdit *>();
+        if (!lineEdit)
+            return;
+        const QString cmd = lineEdit->text().trimmed();
+        m_commandBar->hide();
+        lineEdit->clear();
+        focusView();
+
+        // find(), not operator[]: an unknown name must not insert an empty
+        // std::function that then throws when called
+        auto it = m_commandMap.find(cmd);
+        if (it != m_commandMap.end())
+            it->second(0); // 0 = no count
+    });
+
+    // The model owns the marks; the list just mirrors them
+    connect(m_model, &Model::markAdded, m_markList, &MarkList::addMark);
+    connect(m_model, &Model::markRemoved, m_markList, &MarkList::removeMark);
+    connect(m_markList, &MarkList::markRemoveRequested, m_model,
+            &Model::removeMark);
+    connect(m_markList, &MarkList::markActivated, this,
+            [this](const QString &path)
+    {
+        const QFileInfo fi(path);
+        m_tabWidget->setCurrentIndex(0);
+        m_model->setPath(fi.absolutePath(), fi.fileName());
+        focusView();
+    });
 }
 
 void
@@ -178,6 +223,7 @@ Navi::initShortcuts()
     m_keys->bind("G", "goto_last");
     m_keys->bind("gg", "goto_first");
     m_keys->bind("/", "search");
+    m_keys->bind(":", "command");
     m_keys->bind("<C-l>", "focus_pathbar");
     m_keys->bind("n", "search_next");
     m_keys->bind("N", "search_prev");
@@ -323,6 +369,15 @@ Navi::onSearchRequested()
 }
 
 void
+Navi::onCommandRequested()
+{
+    m_commandBar->show();
+    QLineEdit *lineEdit = m_commandBar->findChild<QLineEdit *>();
+    lineEdit->setFocus();
+    lineEdit->selectAll();
+}
+
+void
 Navi::initCommandMap()
 {
     m_commandMap["toggle_mark"] = [this](int count)
@@ -376,6 +431,12 @@ Navi::initCommandMap()
         onSearchRequested();
     };
 
+    m_commandMap["command"] = [this](int count)
+    {
+        (void)count;
+        onCommandRequested();
+    };
+
     m_commandMap["search_next"] = [this](int count)
     {
         for (int i = 0; i < qMax(1, count); ++i)
@@ -417,6 +478,18 @@ Navi::initCommandMap()
         (void)count;
         m_model->setPath(m_model->path());
     };
+
+    m_commandMap["mark_list"] = [this](int count)
+    {
+        (void)count;
+
+        // Already open: just switch to it
+        int index = m_tabWidget->indexOf(m_markList);
+        if (index == -1)
+            index = m_tabWidget->addTab(m_markList, "Mark List");
+        m_tabWidget->setCurrentIndex(index);
+        m_markList->show(); // hidden when its tab was closed
+    };
 }
 
 bool
@@ -454,4 +527,25 @@ Navi::open()
     else
         QDesktopServices::openUrl(
             QUrl::fromLocalFile(m_model->path() + "/" + entry->name));
+}
+
+void
+Navi::onTabCloseRequested(int index)
+{
+    // Tab 0 is the file list (view, preview, ...): never closable
+    if (index <= 0)
+        return;
+
+    QWidget *widget = m_tabWidget->widget(index);
+    if (!widget)
+        return;
+
+    m_tabWidget->removeTab(index);
+
+    // The mark list is a member that is shown again later: keep it alive
+    // (deleting it would leave m_markList dangling)
+    if (widget == m_markList)
+        widget->hide();
+    else
+        widget->deleteLater();
 }

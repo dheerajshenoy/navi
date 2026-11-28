@@ -53,12 +53,13 @@ public:
     }
 
     void toggleMark(const QModelIndex &index);
-
-    bool isMarked(const Entry &entry) const;
+    void removeMark(const QString &path);
 
 signals:
     void dirLoaded();
     void rowReady(int row);
+    void markAdded(const QString &path);
+    void markRemoved(const QString &path);
 
 private:
     void asyncLoadEntries(const QString &path);

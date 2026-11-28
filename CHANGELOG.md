@@ -12,6 +12,8 @@
 - `Util::formatSize` / `Util::formatTime` (libc only): `1.5 KiB`, and `14:05` / `Nov  3 09:07` / `Nov  3 2024`.
 - `open` (`o`) and `refresh` commands; `toggle_hidden` bound to `.`.
 - Marking entries (`<Space>` toggles): marks are kept by full path in the model, so they survive reloads and navigating to other folders.
+- Tabs (`TabWidget`; the file list is the permanent first tab) and a `:` command bar that runs named commands.
+- Mark list tab (`:mark_list`): shows all marked paths across folders; Enter/double-click jumps to a file, Delete unmarks it.
 - `Model::NameRole`: the plain file name, without the display-only trailing `/`.
 
 ### Changed

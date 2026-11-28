@@ -233,8 +233,6 @@ Model::onEntriesLoaded()
         if (m_marks.contains(markKey(e.name)))
             m_markedHere.insert(e.name);
 
-    // -1 (not found / nothing pending) lets the view pick its first visible
-    // row
     const int row = m_pendingSelect.isEmpty() ? -1 : rowOf(m_pendingSelect);
     m_pendingSelect.clear();
     emit rowReady(row);
@@ -321,11 +319,38 @@ Model::toggleMark(const QModelIndex &index)
     {
         m_markedHere.remove(name);
         m_marks.remove(markKey(name));
+        emit markRemoved(markKey(name));
     }
     else
     {
         m_markedHere.insert(name);
         m_marks.insert(markKey(name));
+        emit markAdded(markKey(name));
     }
+
     emit dataChanged(index, index, {MarkedRole, Qt::BackgroundRole});
+}
+
+void
+Model::removeMark(const QString &path)
+{
+    // Marks can be in any folder, not just the one being viewed
+    if (!m_marks.remove(path))
+        return;
+    emit markRemoved(path);
+
+    // Only touch the visible state if the file is in the current folder
+    const int slash = path.lastIndexOf('/');
+    if (slash < 0)
+        return;
+    const QString dir  = slash == 0 ? QStringLiteral("/") : path.left(slash);
+    const QString name = path.mid(slash + 1);
+    if (dir != m_path)
+        return;
+
+    m_markedHere.remove(name);
+    const int row = rowOf(name);
+    if (row >= 0)
+        emit dataChanged(index(row, 0), index(row, 0),
+                         {MarkedRole, Qt::BackgroundRole});
 }

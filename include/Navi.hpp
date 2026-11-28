@@ -5,7 +5,10 @@
 #include <QMainWindow>
 #include <unordered_map>
 
+class TabWidget;
+class MarkList;
 class StatusBar;
+class CommandBar;
 class SearchBar;
 class TableView;
 class PreviewPanel;
@@ -45,6 +48,7 @@ private:
     void handleCurrentIndexChanged(const QModelIndex &current,
                                    const QModelIndex &previous);
     void onSearchRequested();
+    void onCommandRequested();
     void onSearchTextChanged(const QString &text);
     void selectSearchMatch(int matchIndex);
     void focusView();
@@ -52,6 +56,7 @@ private:
     void toggleHidden();
     void parseArgs(const argparse::ArgumentParser &parser);
     void initCommandMap();
+    void onTabCloseRequested(int index);
 
 private:
     TableView *m_view            = nullptr;
@@ -59,7 +64,10 @@ private:
     PreviewPanel *m_previewPanel = nullptr;
     PathBar *m_pathBar           = nullptr;
     SearchBar *m_searchBar       = nullptr;
+    CommandBar *m_commandBar     = nullptr;
     StatusBar *m_statusBar       = nullptr;
+    MarkList *m_markList         = nullptr;
+    TabWidget *m_tabWidget       = nullptr;
     int m_searchCurrentIndex     = -1; // position in m_searchMatchIndexes
     int m_searchOriginRow        = -1; // row selected when '/' was pressed
     QModelIndexList m_searchMatchIndexes;
