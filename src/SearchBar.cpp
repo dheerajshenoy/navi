@@ -2,6 +2,7 @@
 
 #include <QHBoxLayout>
 #include <QLineEdit>
+#include <QShortcut>
 
 SearchBar::SearchBar(QWidget *parent) : QWidget(parent)
 {
@@ -29,4 +30,20 @@ SearchBar::initConnections()
 {
     connect(m_searchInput, &QLineEdit::textChanged, this,
             [this](const QString &text) { emit searchTextChanged(text); });
+
+    connect(m_searchInput, &QLineEdit::returnPressed, this, [this]()
+    {
+        hide();
+        emit searchAccepted();
+    });
+
+    // Only active while the search input has focus
+    QShortcut *escShortcut
+        = new QShortcut(QKeySequence(Qt::Key_Escape), m_searchInput);
+    escShortcut->setContext(Qt::WidgetShortcut);
+    connect(escShortcut, &QShortcut::activated, this, [this]()
+    {
+        hide();
+        emit searchCancelled();
+    });
 }

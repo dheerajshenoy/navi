@@ -17,8 +17,12 @@ Model::~Model() {}
 QModelIndex
 Model::index(int row, int column, const QModelIndex &parent) const
 {
+    if (parent.isValid())
+        return QModelIndex();
+
     if (row < 0 || row >= m_entries.size())
         return QModelIndex();
+
     if (column != 0)
         return QModelIndex();
 
@@ -74,6 +78,7 @@ void
 Model::setPath(const QString &path, const QString &select)
 {
     beginResetModel();
+    m_allEntries.clear();
     m_entries.clear();
     m_path = path;
     endResetModel();
@@ -138,26 +143,49 @@ Model::gotoParent(const QModelIndex &index)
     setPath(dir.absolutePath(), leaving);
 }
 
-bool
+void
 Model::gotoChild(const QModelIndex &index)
 {
     if (!index.isValid())
-        return false;
+        return;
 
     const int row = index.row();
     if (row < 0 || row >= m_entries.size())
-        return false;
+        return;
 
     const Entry &entry = m_entries[row];
     if (entry.type != DT_DIR)
-        return false;
+        return;
 
     QDir dir(m_path);
     if (!dir.cd(entry.name))
-        return false;
+        return;
 
     setPath(dir.absolutePath());
-    return true;
+    return;
+}
+
+// Call between beginResetModel() and endResetModel().
+void
+Model::rebuildVisibleEntries()
+{
+    m_entries.clear();
+    m_entries.reserve(m_allEntries.size());
+    for (const Entry &e : m_allEntries)
+        if (m_showHidden || !e.name.startsWith('.'))
+            m_entries.push_back(e);
+}
+
+void
+Model::setShowHidden(bool show)
+{
+    if (show == m_showHidden)
+        return;
+
+    beginResetModel();
+    m_showHidden = show;
+    rebuildVisibleEntries();
+    endResetModel();
 }
 
 int
@@ -172,28 +200,15 @@ Model::rowOf(const QString &name) const
 void
 Model::onEntriesLoaded()
 {
-    auto entries = m_futureWatcher->result();
-
     beginResetModel();
-    m_entries = std::move(entries);
+    m_allEntries = m_futureWatcher->result();
+    rebuildVisibleEntries();
     endResetModel();
 
-    if (!m_pendingSelect.isEmpty())
-    {
-        for (int i = 0; i < int(m_entries.size()); ++i)
-        {
-            if (m_entries[i].name == m_pendingSelect)
-            {
-                emit rowReady(i);
-                break;
-            }
-        }
-        m_pendingSelect.clear();
-    }
-    else
-    {
-        emit rowReady(0);
-    }
+    // -1 (not found / nothing pending) lets the view pick its first visible row
+    const int row = m_pendingSelect.isEmpty() ? -1 : rowOf(m_pendingSelect);
+    m_pendingSelect.clear();
+    emit rowReady(row);
 
     emit dirLoaded();
 }

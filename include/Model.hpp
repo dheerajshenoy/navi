@@ -18,7 +18,7 @@ public:
     }
 
     void gotoParent(const QModelIndex &hlIndex = QModelIndex());
-    bool gotoChild(const QModelIndex &index = QModelIndex());
+    void gotoChild(const QModelIndex &index = QModelIndex());
 
     void setPath(const QString &path, const QString &select = QString());
     QModelIndex index(int row, int column,
@@ -30,6 +30,13 @@ public:
                   int role = Qt::DisplayRole) const override;
 
     int rowOf(const QString &name) const;
+
+    bool showHidden() const
+    {
+        return m_showHidden;
+    }
+    void setShowHidden(bool show);
+
 signals:
     void dirLoaded();
     void rowReady(int row);
@@ -37,10 +44,13 @@ signals:
 private:
     void asyncLoadEntries(const QString &path);
     void onEntriesLoaded();
+    void rebuildVisibleEntries();
 
 private:
     QString m_path;
-    std::vector<Entry> m_entries;
+    std::vector<Entry> m_allEntries; // everything read from disk, sorted
+    std::vector<Entry> m_entries;    // rows shown in the view
+    bool m_showHidden                                   = false;
     QFutureWatcher<std::vector<Entry>> *m_futureWatcher = nullptr;
     QString m_pendingSelect;
 };

@@ -1,10 +1,35 @@
 #include "Navi.hpp"
+#include "argparse.hpp"
+
 #include <QApplication>
+
+void
+initArgs(argparse::ArgumentParser &parser)
+{
+    parser.add_argument("path")
+        .help("Path to the directory to navigate")
+        .default_value(std::string("."))
+        .metavar("PATH");
+}
 
 int
 main(int argc, char **argv)
 {
+    argparse::ArgumentParser parser(PROJECT_NAME, PROJECT_VERSION);
+    initArgs(parser);
+
+    try
+    {
+        parser.parse_args(argc, argv);
+    }
+    catch (const std::runtime_error &err)
+    {
+        std::cerr << err.what() << std::endl;
+        std::cerr << parser;
+        exit(1);
+    }
+
     QApplication app(argc, argv);
-    Navi navi;
+    Navi navi(parser);
     app.exec();
 }

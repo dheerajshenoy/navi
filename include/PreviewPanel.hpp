@@ -11,6 +11,10 @@ class PreviewPanel : public QStackedWidget
 public:
     PreviewPanel(QWidget *parent = nullptr);
     void setPath(const QString &path);
+    void showEmptyWidget()
+    {
+        setCurrentWidget(m_emptyWidget);
+    }
 
 private:
     void initUI();

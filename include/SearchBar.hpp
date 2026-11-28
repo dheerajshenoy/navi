@@ -12,6 +12,8 @@ public:
 
 signals:
     void searchTextChanged(const QString &text);
+    void searchAccepted();  // Enter
+    void searchCancelled(); // Esc
 
 private:
     void initUI();
