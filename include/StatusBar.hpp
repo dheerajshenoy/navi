@@ -2,9 +2,12 @@
 
 #include <QStatusBar>
 
-class Entry;
+struct Entry;
 class QLabel;
 
+// [ name (stretches, elided) ............ | size | modified | type ]
+// Transient messages use QStatusBar::showMessage(), which shows over the
+// name; the right-hand columns are permanent and always visible.
 class StatusBar : public QStatusBar
 {
     Q_OBJECT
@@ -14,9 +17,10 @@ public:
 
 private:
     void initUI();
-    QLabel *m_messageLabel   = nullptr;
-    QLabel *m_filePathLabel  = nullptr;
-    QLabel *m_fileSizeLabel  = nullptr;
-    QLabel *m_fileMTimeLabel = nullptr;
-    QLabel *m_fileTypeLabel  = nullptr;
+    QLabel *addColumn(const QString &widestText, Qt::Alignment align);
+
+    QLabel *m_nameLabel  = nullptr;
+    QLabel *m_sizeLabel  = nullptr;
+    QLabel *m_mtimeLabel = nullptr;
+    QLabel *m_typeLabel  = nullptr;
 };

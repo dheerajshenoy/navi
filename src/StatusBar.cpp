@@ -3,27 +3,89 @@
 #include "Entry.hpp"
 #include "Util.hpp"
 
+#include <QFontMetrics>
+#include <QFrame>
 #include <QLabel>
+#include <QPainter>
+#include <dirent.h>
+
+namespace
+{
+
+// QLabel that elides its text in the middle instead of forcing the window
+// wider, so the extension of a long file name stays visible.
+class ElidedLabel : public QLabel
+{
+public:
+    using QLabel::QLabel;
+
+    QSize minimumSizeHint() const override
+    {
+        return QSize(0, QLabel::minimumSizeHint().height());
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        const QRect r = contentsRect();
+        p.drawText(r, int(alignment()),
+                   fontMetrics().elidedText(text(), Qt::ElideMiddle, r.width()));
+    }
+};
+
+const char *
+typeName(uint8_t type)
+{
+    switch (type)
+    {
+        case DT_DIR: return "dir";
+        case DT_REG: return "file";
+        case DT_LNK: return "link";
+        default:     return "other";
+    }
+}
+
+} // namespace
 
 StatusBar::StatusBar(QWidget *parent) : QStatusBar(parent)
 {
     initUI();
 }
 
+// A fixed-width column sized for its widest expected text, so the columns
+// don't jiggle as the selection changes. A separator goes before it.
+QLabel *
+StatusBar::addColumn(const QString &widestText, Qt::Alignment align)
+{
+    auto *sep = new QFrame(this);
+    sep->setFrameShape(QFrame::VLine);
+    sep->setFrameShadow(QFrame::Plain);
+    sep->setEnabled(false); // dimmed
+    addPermanentWidget(sep);
+
+    auto *label = new QLabel(this);
+    label->setAlignment(align | Qt::AlignVCenter);
+    label->setContentsMargins(6, 0, 6, 0);
+    label->setFixedWidth(label->fontMetrics().horizontalAdvance(widestText)
+                         + 12 + 4);
+    addPermanentWidget(label);
+    return label;
+}
+
 void
 StatusBar::initUI()
 {
-    m_messageLabel   = new QLabel(this);
-    m_filePathLabel  = new QLabel(this);
-    m_fileSizeLabel  = new QLabel(this);
-    m_fileMTimeLabel = new QLabel(this);
-    m_fileTypeLabel  = new QLabel(this);
+    setSizeGripEnabled(false);
 
-    addWidget(m_messageLabel, 1);
-    addWidget(m_filePathLabel, 2);
-    addWidget(m_fileSizeLabel, 1);
-    addWidget(m_fileMTimeLabel, 1);
-    addWidget(m_fileTypeLabel, 1);
+    m_nameLabel = new ElidedLabel(this);
+    m_nameLabel->setContentsMargins(6, 0, 6, 0);
+    m_nameLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    addWidget(m_nameLabel, 1); // takes all remaining width
+
+    m_sizeLabel  = addColumn("1023.9 MiB", Qt::AlignRight);
+    m_mtimeLabel = addColumn("May 28 00:00", Qt::AlignRight);
+    m_typeLabel  = addColumn("other", Qt::AlignLeft);
 }
 
 void
@@ -31,19 +93,19 @@ StatusBar::setEntry(const Entry *entry)
 {
     if (!entry)
     {
-        m_filePathLabel->clear();
-        m_fileSizeLabel->clear();
-        m_fileMTimeLabel->clear();
-        m_fileTypeLabel->clear();
+        m_nameLabel->clear();
+        m_sizeLabel->clear();
+        m_mtimeLabel->clear();
+        m_typeLabel->clear();
         return;
     }
 
     // size / mtime are -1 until the metadata pass has run (or if stat failed);
     // the formatters give an empty string for that
-    m_filePathLabel->setText(entry->name);
-    m_fileSizeLabel->setText(
-        QString::fromStdString(Util::formatSize(entry->size)));
-    m_fileMTimeLabel->setText(
+    m_nameLabel->setText(entry->name);
+    m_sizeLabel->setText(QString::fromStdString(
+        entry->type == DT_DIR ? std::string() : Util::formatSize(entry->size)));
+    m_mtimeLabel->setText(
         QString::fromStdString(Util::formatTime(entry->mtime)));
-    m_fileTypeLabel->setText(QString::number(entry->type));
+    m_typeLabel->setText(typeName(entry->type));
 }
