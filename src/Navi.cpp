@@ -1,25 +1,39 @@
 #include "Navi.hpp"
 
-#include "ModelFilter.hpp"
+#include "KeyHandler.hpp"
 #include "PathBar.hpp"
 #include "PreviewPanel.hpp"
 #include "SearchBar.hpp"
 #include "TableView.hpp"
 
 #include <QDir>
-#include <QKeySequence>
+#include <QKeyEvent>
 #include <QLineEdit>
-#include <QShortcut>
 #include <QSplitter>
 #include <QVBoxLayout>
 #include <dirent.h>
 
-Navi::Navi(QWidget *parent) : QMainWindow(parent)
+Navi::Navi(const argparse::ArgumentParser &parser, QWidget *parent)
+    : QMainWindow(parent)
 {
+    parseArgs(parser);
     show();
     initUI();
     initConnections();
+    initCommandMap();
     initShortcuts();
+
+    m_view->installEventFilter(this);
+}
+
+void
+Navi::parseArgs(const argparse::ArgumentParser &parser)
+{
+    if (parser.is_used("path"))
+    {
+        const std::string path = parser.get<std::string>("path");
+        m_initialPath          = QString::fromStdString(path);
+    }
 }
 
 void
@@ -28,13 +42,14 @@ Navi::initUI()
     QWidget *widget     = new QWidget();
     QVBoxLayout *layout = new QVBoxLayout();
     m_pathBar           = new PathBar(this);
-    m_listView          = new TableView(this);
+    m_view              = new TableView(this);
     m_previewPanel      = new PreviewPanel(this);
     m_searchBar         = new SearchBar(this);
+    m_searchBar->hide();
 
     QSplitter *splitter = new QSplitter(Qt::Horizontal, this);
 
-    splitter->addWidget(m_listView);
+    splitter->addWidget(m_view);
     splitter->addWidget(m_previewPanel);
 
     splitter->setStretchFactor(0, 1);
@@ -48,43 +63,68 @@ Navi::initUI()
     setCentralWidget(widget);
 
     m_model = new Model(this);
-    m_model->setPath(QDir::homePath(), "");
 
-    m_proxy = new ModelFilter(this);
-    m_proxy->setSourceModel(m_model);
-    m_listView->setModel(m_proxy);
+    if (!m_initialPath.isEmpty())
+        m_model->setPath(m_initialPath, "");
+    else
+        m_model->setPath(QDir::homePath(), "");
 
-    // m_listView->setModel(m_model);
-    m_listView->setFocusPolicy(Qt::StrongFocus);
-    m_listView->setCurrentIndex(m_model->index(0, 0));
+    m_view->setModel(m_model);
+
+    m_view->setFocusPolicy(Qt::StrongFocus);
 }
 
 void
 Navi::initConnections()
 {
-    connect(m_listView, &TableView::clicked, this, &Navi::gotoChild);
-    connect(m_model, &Model::dirLoaded, this,
-            [this]() { m_pathBar->setPath(m_model->path()); });
+    connect(m_view, &TableView::clicked, this, &Navi::gotoChild);
+    connect(m_model, &Model::dirLoaded, this, [this]()
+    {
+        m_pathBar->setPath(m_model->path());
+        // matches point at rows of the previous directory
+        m_searchMatchIndexes.clear();
+        m_searchCurrentIndex = -1;
+    });
 
     connect(m_model, &Model::rowReady, this, [this](int row)
     {
-        const QModelIndex src = m_model->index(row, 0);
-        const QModelIndex idx = m_proxy->mapFromSource(src);
+        QModelIndex idx = m_model->index(row, 0);
+        if (!idx.isValid()) // not found (e.g. hidden) or nothing pending
+            idx = m_model->index(0, 0);
         if (!idx.isValid())
-            return; // filtered out, so nothing to select
-        m_listView->setCurrentIndex(idx);
-        m_listView->scrollTo(idx, QAbstractItemView::PositionAtCenter);
+            return; // nothing visible to select
+        m_view->setCurrentIndex(idx);
+        m_view->scrollTo(idx, QAbstractItemView::PositionAtCenter);
     });
 
     connect(m_pathBar, &PathBar::pathRequested, this,
             [this](const QString &path) { m_model->setPath(path); });
 
-    connect(m_listView->selectionModel(), &QItemSelectionModel::currentChanged,
+    connect(m_view, &TableView::currentIndexChanged, this,
+            &Navi::handleCurrentIndexChanged);
+
+    connect(m_view->selectionModel(), &QItemSelectionModel::currentChanged,
             this, &Navi::handleCurrentIndexChanged);
 
     connect(m_searchBar, &SearchBar::searchTextChanged, this,
-            [this](const QString &text)
-    { m_proxy->setFilterFixedString(text); });
+            &Navi::onSearchTextChanged);
+
+    // Enter: keep the match, return to the list
+    connect(m_searchBar, &SearchBar::searchAccepted, this, &Navi::focusView);
+
+    // Esc: go back to where the search started
+    connect(m_searchBar, &SearchBar::searchCancelled, this, [this]()
+    {
+        m_searchMatchIndexes.clear();
+        m_searchCurrentIndex     = -1;
+        const QModelIndex origin = m_model->index(m_searchOriginRow, 0);
+        if (origin.isValid())
+        {
+            m_view->setCurrentIndex(origin);
+            m_view->scrollTo(origin, QAbstractItemView::PositionAtCenter);
+        }
+        focusView();
+    });
 }
 
 void
@@ -96,79 +136,126 @@ Navi::gotoParent()
 void
 Navi::gotoChild(QModelIndex index)
 {
-    m_model->gotoChild(m_proxy->mapToSource(index));
+    m_model->gotoChild(index.isValid() ? index : m_view->currentIndex());
 }
 
 void
 Navi::highlightNext()
 {
-    m_listView->highlightNext();
+    m_view->highlightNext();
 }
 
 void
 Navi::highlightPrev()
 {
-    m_listView->highlightPrev();
+    m_view->highlightPrev();
 }
 
 void
 Navi::initShortcuts()
 {
-    // add h, j, k, l shortcuts for navigation
-
-    QKeySequence nextKey(Qt::Key_J);
-    QShortcut *nextShortcut = new QShortcut(nextKey, this);
-    connect(nextShortcut, &QShortcut::activated, this, &Navi::highlightNext);
-
-    QKeySequence prevKey(Qt::Key_K);
-    QShortcut *prevShortcut = new QShortcut(prevKey, this);
-    connect(prevShortcut, &QShortcut::activated, this, &Navi::highlightPrev);
-
-    QKeySequence parentKey(Qt::Key_H);
-    QShortcut *parentShortcut = new QShortcut(parentKey, this);
-    connect(parentShortcut, &QShortcut::activated, this, &Navi::gotoParent);
-
-    QKeySequence childKey(Qt::Key_L);
-    QShortcut *childShortcut = new QShortcut(childKey, this);
-    connect(childShortcut, &QShortcut::activated, this, [this]()
+    m_keys = new KeyHandler(this);
+    m_keys->setDispatcher([this](const QString &cmd, int count)
     {
-        QModelIndex index = m_listView->currentIndex();
-
-        m_model->gotoChild(m_proxy->mapToSource(index));
+        auto it = m_commandMap.find(cmd);
+        if (it != m_commandMap.end())
+            it->second(count);
     });
 
-    QKeySequence firstKey(Qt::Key_G, Qt::Key_G);
-    QShortcut *firstShortcut = new QShortcut(firstKey, this);
-    connect(firstShortcut, &QShortcut::activated, this, &Navi::gotoFirstEntry);
+    m_keys->bind("h", "goto_parent");
+    m_keys->bind("j", "highlight_next");
+    m_keys->bind("k", "highlight_prev");
+    m_keys->bind("l", "goto_child");
+    m_keys->bind("G", "goto_last");
+    m_keys->bind("gg", "goto_first");
+    m_keys->bind("/", "search");
+    m_keys->bind("<C-l>", "focus_pathbar");
+    m_keys->bind("n", "search_next");
+    m_keys->bind("N", "search_prev");
+}
 
-    QKeySequence lastKey(Qt::Key_G | Qt::ShiftModifier);
-    QShortcut *lastShortcut = new QShortcut(lastKey, this);
-    connect(lastShortcut, &QShortcut::activated, this, &Navi::gotoLastEntry);
+void
+Navi::onSearchTextChanged(const QString &text)
+{
+    m_searchMatchIndexes.clear();
+    m_searchCurrentIndex = -1;
 
-    QKeySequence searchKey(Qt::Key_Slash);
-    QShortcut *searchShortcut = new QShortcut(searchKey, this);
-    connect(searchShortcut, &QShortcut::activated, this, [this]()
+    if (text.isEmpty())
+        return;
+
+    // All rows containing the text (case-insensitive), in row order
+    m_searchMatchIndexes = m_model->match(m_model->index(0, 0), Qt::DisplayRole,
+                                          text, -1, Qt::MatchContains);
+    if (m_searchMatchIndexes.isEmpty())
+        return; // no match: leave the cursor where it is
+
+    // Jump to the first match at or after the row the search started from,
+    // wrapping to the top, so typing more characters doesn't skip ahead.
+    int first = 0;
+    for (int i = 0; i < m_searchMatchIndexes.size(); ++i)
     {
-        QLineEdit *lineEdit = m_searchBar->findChild<QLineEdit *>();
-        lineEdit->setFocus();
-        lineEdit->selectAll();
-    });
+        if (m_searchMatchIndexes.at(i).row() >= m_searchOriginRow)
+        {
+            first = i;
+            break;
+        }
+    }
+    selectSearchMatch(first);
+}
+
+void
+Navi::selectSearchMatch(int matchIndex)
+{
+    m_searchCurrentIndex    = matchIndex;
+    const QModelIndex index = m_searchMatchIndexes.at(matchIndex);
+    m_view->setCurrentIndex(index);
+    m_view->scrollTo(index, QAbstractItemView::PositionAtCenter);
+}
+
+void
+Navi::searchMatchPrev()
+{
+    if (m_searchMatchIndexes.isEmpty())
+        return;
+    const int n = m_searchMatchIndexes.size();
+    selectSearchMatch((m_searchCurrentIndex - 1 + n) % n);
+}
+
+void
+Navi::searchMatchNext()
+{
+    if (m_searchMatchIndexes.isEmpty())
+        return;
+    selectSearchMatch((m_searchCurrentIndex + 1) % m_searchMatchIndexes.size());
+}
+
+void
+Navi::focusView()
+{
+    m_view->setFocus();
+}
+
+void
+Navi::gotoRow(int row)
+{
+    const int last = m_model->rowCount() - 1;
+    if (last < 0)
+        return;
+    QModelIndex index = m_model->index(qBound(0, row, last), 0);
+    m_view->setCurrentIndex(index);
+    m_view->scrollTo(index, QAbstractItemView::PositionAtCenter);
 }
 
 void
 Navi::gotoLastEntry()
 {
-    QModelIndex index = m_model->index(m_model->rowCount() - 1, 0);
-    m_listView->setCurrentIndex(index);
-    m_listView->scrollTo(index, QAbstractItemView::PositionAtCenter);
+    gotoRow(m_model->rowCount() - 1);
 }
 
 void
 Navi::gotoFirstEntry()
 {
-    QModelIndex index = m_model->index(0, 0);
-    m_listView->setCurrentIndex(index);
-    m_listView->scrollTo(index, QAbstractItemView::PositionAtCenter);
+    gotoRow(0);
 }
 
 void
@@ -177,9 +264,123 @@ Navi::handleCurrentIndexChanged(const QModelIndex &current,
 {
     Q_UNUSED(previous);
     if (!current.isValid())
+    {
+        m_previewPanel->showEmptyWidget();
         return;
+    }
 
     m_previewPanel->setPath(
         m_model->path() + "/"
         + m_model->data(current, Qt::DisplayRole).toString());
+}
+
+void
+Navi::onSearchRequested()
+{
+    m_searchCurrentIndex = -1;
+    m_searchMatchIndexes.clear();
+    m_searchOriginRow
+        = m_view->currentIndex().isValid() ? m_view->currentIndex().row() : 0;
+    m_searchBar->show();
+    QLineEdit *lineEdit = m_searchBar->findChild<QLineEdit *>();
+    lineEdit->setFocus();
+    lineEdit->selectAll();
+}
+
+void
+Navi::initCommandMap()
+{
+    m_commandMap["goto_parent"] = [this](int count)
+    {
+        (void)count;
+        gotoParent();
+    };
+
+    m_commandMap["goto_child"] = [this](int count)
+    {
+        (void)count;
+        gotoChild(m_view->currentIndex());
+    };
+
+    m_commandMap["highlight_next"] = [this](int count)
+    {
+        for (int i = 0; i < qMax(1, count); ++i)
+            highlightNext();
+    };
+
+    m_commandMap["highlight_prev"] = [this](int count)
+    {
+        for (int i = 0; i < qMax(1, count); ++i)
+            highlightPrev();
+    };
+
+    m_commandMap["goto_last"] = [this](int count)
+    {
+        // [count]G goes to line count, like vim
+        if (count > 0)
+            gotoRow(count - 1);
+        else
+            gotoLastEntry();
+    };
+
+    m_commandMap["goto_first"] = [this](int count)
+    {
+        // [count]gg goes to line count, like vim
+        gotoRow(count > 0 ? count - 1 : 0);
+    };
+
+    m_commandMap["search"] = [this](int count)
+    {
+        (void)count;
+        onSearchRequested();
+    };
+
+    m_commandMap["search_next"] = [this](int count)
+    {
+        for (int i = 0; i < qMax(1, count); ++i)
+            searchMatchNext();
+    };
+
+    m_commandMap["search_prev"] = [this](int count)
+    {
+        for (int i = 0; i < qMax(1, count); ++i)
+            searchMatchPrev();
+    };
+
+    m_commandMap["toggle_hidden"] = [this](int count)
+    {
+        (void)count;
+        m_model->setShowHidden(!m_model->showHidden());
+    };
+
+    m_commandMap["focus_pathbar"] = [this](int count)
+    {
+        (void)count;
+        m_pathBar->setFocus();
+    };
+
+    m_commandMap["quit"] = [this](int count)
+    {
+        (void)count;
+        close();
+    };
+}
+
+bool
+Navi::eventFilter(QObject *obj, QEvent *event)
+{
+    if (obj == m_view)
+    {
+        if (event->type() == QEvent::KeyPress)
+        {
+            if (m_keys->handleKeyPress(static_cast<QKeyEvent *>(event)))
+                return true; // consume the event
+        }
+        else if (event->type() == QEvent::FocusOut)
+        {
+            m_keys->reset(); // don't carry a half-typed sequence elsewhere
+        }
+    }
+
+    return QMainWindow::eventFilter(obj, event);
 }

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(navi)
+project(navi VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,6 +16,7 @@ add_executable(${PROJECT_NAME}
     src/main.cpp
     src/Navi.cpp
     src/Model.cpp
+    src/KeyHandler.cpp
     src/TableView.cpp
     src/PathBar.cpp
     src/PreviewPanel.cpp
@@ -23,6 +24,7 @@ add_executable(${PROJECT_NAME}
 
     include/TableView.hpp
     include/Model.hpp
+    include/KeyHandler.hpp
     include/Navi.hpp
     include/PathBar.hpp
     include/PreviewPanel.hpp
@@ -31,8 +33,13 @@ add_executable(${PROJECT_NAME}
 
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/thirdparty
 )
 
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+    PROJECT_NAME="${PROJECT_NAME}"
+    PROJECT_VERSION="${PROJECT_VERSION}"
+)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Core
