@@ -184,7 +184,7 @@ Navi::onSearchTextChanged(const QString &text)
         return;
 
     // All rows containing the text (case-insensitive), in row order
-    m_searchMatchIndexes = m_model->match(m_model->index(0, 0), Qt::DisplayRole,
+    m_searchMatchIndexes = m_model->match(m_model->index(0, 0), Model::NameRole,
                                           text, -1, Qt::MatchContains);
     if (m_searchMatchIndexes.isEmpty())
         return; // no match: leave the cursor where it is
@@ -271,7 +271,7 @@ Navi::handleCurrentIndexChanged(const QModelIndex &current,
 
     m_previewPanel->setPath(
         m_model->path() + "/"
-        + m_model->data(current, Qt::DisplayRole).toString());
+        + m_model->data(current, Model::NameRole).toString());
 }
 
 void

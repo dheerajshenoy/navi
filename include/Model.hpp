@@ -9,6 +9,14 @@ class Model : public QAbstractItemModel
 {
     Q_OBJECT
 public:
+    enum Roles
+    {
+        TypeRole  = Qt::UserRole,
+        SizeRole  = Qt::UserRole + 1,
+        MtimeRole = Qt::UserRole + 2,
+        NameRole  = Qt::UserRole + 3, // plain file name, no trailing '/'
+    };
+
     Model(QObject *parent = nullptr);
     ~Model();
 

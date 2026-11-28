@@ -62,12 +62,16 @@ Model::data(const QModelIndex &index, int role) const
     switch (role)
     {
         case Qt::DisplayRole:
+            // directories are shown with a trailing slash; the stored name
+            // stays plain (use NameRole for the real file name)
+            return entry.type == DT_DIR ? entry.name + "/" : entry.name;
+        case NameRole:
             return entry.name;
-        case Qt::UserRole:
+        case TypeRole:
             return entry.type;
-        case Qt::UserRole + 1:
+        case SizeRole:
             return QVariant::fromValue(entry.size);
-        case Qt::UserRole + 2:
+        case MtimeRole:
             return entry.mtime;
         default:
             return QVariant();
@@ -105,11 +109,8 @@ Model::asyncLoadEntries(const QString &path)
                     continue;
 
                 Entry e;
-                e.type       = entry->d_type;
-                QString name = QString::fromUtf8(entry->d_name);
-                if (e.type == DT_DIR)
-                    name = QString::fromUtf8(entry->d_name) + "/";
-                e.name = name;
+                e.type = entry->d_type;
+                e.name = QString::fromUtf8(entry->d_name);
                 entries.push_back(e);
             }
             closedir(d);
@@ -135,8 +136,7 @@ void
 Model::gotoParent(const QModelIndex &index)
 {
     QDir dir(m_path);
-    const QString leaving
-        = dir.dirName() + (dir.dirName().isEmpty() ? "" : "/");
+    const QString leaving = dir.dirName();
     if (!dir.cdUp())
         return;
 
