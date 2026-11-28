@@ -476,7 +476,7 @@ Navi::reloadKeepCursor()
 void
 Navi::runShell(const QString &command)
 {
-    QString cmd = command.trimmed();
+    QString cmd       = command.trimmed();
     const bool detach = cmd.endsWith('&');
     if (detach)
         cmd = cmd.chopped(1).trimmed();
@@ -504,9 +504,8 @@ Navi::runShell(const QString &command)
     {
         const bool ok = p->startDetached();
         p->deleteLater();
-        m_statusBar->showMessage(ok ? "Started: " + cmd
-                                    : "Failed to start: " + cmd,
-                                 5000);
+        m_statusBar->showMessage(
+            ok ? "Started: " + cmd : "Failed to start: " + cmd, 5000);
         return;
     }
 
@@ -543,8 +542,9 @@ Navi::runShell(const QString &command)
         {
             const QString err
                 = QString::fromLocal8Bit(*errors).trimmed().section('\n', 0, 0);
-            msg = QString("Exit %1: %2").arg(code).arg(err.isEmpty() ? cmd
-                                                                    : err);
+            msg = QString("Exit %1: %2")
+                      .arg(code)
+                      .arg(err.isEmpty() ? cmd : err);
         }
         m_statusBar->showMessage(msg, 8000);
         p->deleteLater();
@@ -712,11 +712,11 @@ Navi::open()
     if (!entry)
         return;
 
-    if (entry->type == DT_DIR)
-        gotoChild(index);
-    else
-        QDesktopServices::openUrl(
-            QUrl::fromLocalFile(m_model->path() + "/" + entry->name));
+    // if (entry->type == DT_DIR)
+    //     gotoChild(index);
+    // else
+    QDesktopServices::openUrl(
+        QUrl::fromLocalFile(m_model->path() + "/" + entry->name));
 }
 
 void

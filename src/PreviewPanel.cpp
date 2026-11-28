@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QMimeDatabase>
 #include <QTextEdit>
+#include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
 
 PreviewPanel::PreviewPanel(QWidget *parent) : QStackedWidget(parent)
@@ -23,6 +24,12 @@ PreviewPanel::initUI()
     m_imageWidget = new ImageWidget(this);
 
     m_textEdit->setReadOnly(true);
+
+    auto *layout = new QVBoxLayout();
+
+    m_fileTypeLabel = new QLabel(this);
+    layout->addWidget(m_fileTypeLabel);
+    m_emptyWidget->setLayout(layout);
 
     addWidget(m_emptyWidget);
     addWidget(m_textEdit);
@@ -112,5 +119,6 @@ PreviewPanel::setPath(const QString &path)
         m_textEdit->clear();
         m_imageWidget->clear();
         setCurrentWidget(m_emptyWidget);
+        m_fileTypeLabel->setText(QString("File type: %1").arg(mimeTypeName));
     }
 }
