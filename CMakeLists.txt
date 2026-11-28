@@ -21,6 +21,7 @@ add_executable(${PROJECT_NAME}
     src/PathBar.cpp
     src/PreviewPanel.cpp
     src/SearchBar.cpp
+    src/ImageWidget.cpp
 
     include/TableView.hpp
     include/Model.hpp
@@ -29,6 +30,7 @@ add_executable(${PROJECT_NAME}
     include/PathBar.hpp
     include/PreviewPanel.hpp
     include/SearchBar.hpp
+    include/ImageWidget.hpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

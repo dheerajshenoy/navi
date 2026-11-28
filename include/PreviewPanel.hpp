@@ -1,7 +1,10 @@
 #pragma once
 
+#include <QFutureWatcher>
+#include <QImage>
 #include <QStackedWidget>
 
+class ImageWidget;
 class QTextEdit;
 class QLabel;
 
@@ -19,10 +22,13 @@ public:
 private:
     void initUI();
     void initConnections();
+    void loadImage(const QString &path);
 
     QString m_path;
+    QString m_imagePath; // path the in-flight image load is for
+    QFutureWatcher<QImage> *m_imageWatcher = nullptr;
 
     QWidget *m_emptyWidget = nullptr;
     QTextEdit *m_textEdit  = nullptr;
-    QLabel *m_imageLabel   = nullptr;
+    ImageWidget *m_imageWidget   = nullptr;
 };

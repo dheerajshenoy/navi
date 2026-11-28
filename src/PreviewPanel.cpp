@@ -1,6 +1,10 @@
 #include "PreviewPanel.hpp"
 
+#include "ImageWidget.hpp"
+
 #include <QFile>
+#include <QImageReader>
+#include <QtConcurrent/QtConcurrent>
 #include <QLabel>
 #include <QMimeDatabase>
 #include <QTextEdit>
@@ -16,16 +20,57 @@ PreviewPanel::initUI()
 {
     m_emptyWidget = new QWidget(this);
     m_textEdit    = new QTextEdit(this);
-    m_imageLabel  = new QLabel(this);
+    m_imageWidget = new ImageWidget(this);
+
+    m_textEdit->setReadOnly(true);
 
     addWidget(m_emptyWidget);
     addWidget(m_textEdit);
-    addWidget(m_imageLabel);
+    addWidget(m_imageWidget);
 }
 
 void
 PreviewPanel::initConnections()
 {
+    m_imageWatcher = new QFutureWatcher<QImage>(this);
+    connect(m_imageWatcher, &QFutureWatcher<QImage>::finished, this, [this]()
+    {
+        // Selection moved on while decoding: drop the result
+        if (m_imagePath != m_path)
+            return;
+
+        const QImage image = m_imageWatcher->result();
+        if (image.isNull())
+        {
+            m_imageWidget->clear();
+            setCurrentWidget(m_emptyWidget);
+            return;
+        }
+        m_imageWidget->setImage(image);
+        setCurrentWidget(m_imageWidget);
+    });
+}
+
+void
+PreviewPanel::loadImage(const QString &path)
+{
+    m_imagePath = path;
+
+    // Decode off the GUI thread. A newer setFuture() on the watcher discards
+    // the result of an older, still-running load.
+    m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
+    {
+        constexpr int maxDim = 2048; // enough for any reasonable panel size
+        QImageReader reader(path);
+        reader.setAutoTransform(true); // honour EXIF rotation
+        QSize size = reader.size();
+        if (size.isValid() && (size.width() > maxDim || size.height() > maxDim))
+        {
+            size.scale(maxDim, maxDim, Qt::KeepAspectRatio);
+            reader.setScaledSize(size); // decode at reduced size
+        }
+        return reader.read();
+    }));
 }
 
 void
@@ -37,9 +82,10 @@ PreviewPanel::setPath(const QString &path)
         return;
 
     QMimeDatabase mimeDatabase;
-    const QMimeType mimeType = mimeDatabase.mimeTypeForFile(m_path);
+    const QMimeType mimeType   = mimeDatabase.mimeTypeForFile(m_path);
+    const QString mimeTypeName = mimeType.name();
 
-    if (mimeType.name().startsWith("text/"))
+    if (mimeTypeName.startsWith("text/"))
     {
         QFile file(m_path);
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
@@ -50,20 +96,21 @@ PreviewPanel::setPath(const QString &path)
         setCurrentWidget(m_textEdit);
         file.close();
     }
-    else if (mimeType.name().startsWith("image/"))
+    else if (mimeTypeName.startsWith("image/"))
     {
-        // Load image and display it, small size
-        QPixmap pixmap(m_path);
-        m_imageLabel->setPixmap(pixmap.scaled(400, 400, Qt::KeepAspectRatio,
-                                              Qt::SmoothTransformation));
-        m_imageLabel->setAlignment(Qt::AlignCenter);
-        setCurrentWidget(m_imageLabel);
+        // Decoded asynchronously; the widget switches when it is ready
+        loadImage(m_path);
+    }
+    else if (mimeTypeName.startsWith("application/pdf"))
+    {
+        // TODO: Implement PDF preview
+        setCurrentWidget(m_emptyWidget);
     }
     else
     {
         // Unsupported file type, clear the preview
         m_textEdit->clear();
-        m_imageLabel->clear();
+        m_imageWidget->clear();
         setCurrentWidget(m_emptyWidget);
     }
 }
