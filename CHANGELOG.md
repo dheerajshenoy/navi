@@ -14,6 +14,7 @@
 - Marking entries (`<Space>` toggles): marks are kept by full path in the model, so they survive reloads and navigating to other folders.
 - Tabs (`TabWidget`; the file list is the permanent first tab) and a `:` command bar that runs named commands.
 - Mark list tab (`:mark_list`): shows all marked paths across folders; Enter/double-click jumps to a file, Delete unmarks it.
+- Shell command (`!`): runs the typed command with `sh -c` in the current folder, with `NAVI_FILE`, `NAVI_DIR` and `NAVI_MARKS` set. The result shows in the status bar and the listing reloads with the cursor kept; a trailing `&` starts it detached.
 - `Model::NameRole`: the plain file name, without the display-only trailing `/`.
 
 ### Changed
@@ -23,6 +24,8 @@
 - `TableView` no longer does built-in type-to-select, and has no frame.
 
 ### Fixed
+- Search: the term is remembered when committed with Enter (not changed by Esc or live typing), so `n` / `N` keep working after changing directory. They now move from the cursor and honour counts (`3n`).
+- `refresh` keeps the cursor on the same entry.
 - The first entry lost its highlight once metadata finished loading (the model was reset).
 - The status bar showed `-1` size/time until the selection changed.
 - `toggle_hidden` now keeps the cursor on the same entry (first row if it became hidden) and clears stale search matches.

@@ -53,6 +53,13 @@ public:
     }
 
     void toggleMark(const QModelIndex &index);
+    // All marked absolute paths (any folder), sorted
+    QStringList marks() const
+    {
+        QStringList list(m_marks.begin(), m_marks.end());
+        list.sort();
+        return list;
+    }
     void removeMark(const QString &path);
 
 signals:

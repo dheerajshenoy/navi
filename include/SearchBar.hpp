@@ -9,6 +9,7 @@ class SearchBar : public QWidget
     Q_OBJECT
 public:
     SearchBar(QWidget *parent = nullptr);
+    QString text() const;
 
 signals:
     void searchTextChanged(const QString &text);

@@ -15,9 +15,12 @@
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QSplitter>
 #include <QVBoxLayout>
 #include <dirent.h>
+#include <memory>
 
 Navi::Navi(const argparse::ArgumentParser &parser, QWidget *parent)
     : QMainWindow(parent)
@@ -131,8 +134,15 @@ Navi::initConnections()
     connect(m_searchBar, &SearchBar::searchTextChanged, this,
             &Navi::onSearchTextChanged);
 
-    // Enter: keep the match, return to the list
-    connect(m_searchBar, &SearchBar::searchAccepted, this, &Navi::focusView);
+    // Enter: keep the match, remember the term for n / N, return to the list.
+    // (Esc does not change the remembered term; Enter on an empty box keeps
+    // the previous one, like vim.)
+    connect(m_searchBar, &SearchBar::searchAccepted, this, [this]()
+    {
+        if (!m_searchBar->text().isEmpty())
+            m_lastSearchText = m_searchBar->text();
+        focusView();
+    });
 
     // Esc: go back to where the search started
     connect(m_searchBar, &SearchBar::searchCancelled, this, [this]()
@@ -153,16 +163,35 @@ Navi::initConnections()
         QLineEdit *lineEdit = m_commandBar->findChild<QLineEdit *>();
         if (!lineEdit)
             return;
-        const QString cmd = lineEdit->text().trimmed();
+        const QString text = lineEdit->text().trimmed();
+        const bool shell   = m_commandIsShell;
+        m_commandIsShell   = false;
         m_commandBar->hide();
         lineEdit->clear();
         focusView();
 
+        if (text.isEmpty())
+            return;
+        if (shell)
+        {
+            runShell(text);
+            return;
+        }
+
         // find(), not operator[]: an unknown name must not insert an empty
         // std::function that then throws when called
-        auto it = m_commandMap.find(cmd);
+        auto it = m_commandMap.find(text);
         if (it != m_commandMap.end())
             it->second(0); // 0 = no count
+    });
+
+    // Esc: close the bar and give the keyboard back to the file list
+    connect(m_commandBar, &CommandBar::cancelled, this, [this]()
+    {
+        m_commandIsShell = false;
+        if (QLineEdit *lineEdit = m_commandBar->findChild<QLineEdit *>())
+            lineEdit->clear();
+        focusView();
     });
 
     // The model owns the marks; the list just mirrors them
@@ -224,6 +253,7 @@ Navi::initShortcuts()
     m_keys->bind("gg", "goto_first");
     m_keys->bind("/", "search");
     m_keys->bind(":", "command");
+    m_keys->bind("!", "shell_command");
     m_keys->bind("<C-l>", "focus_pathbar");
     m_keys->bind("n", "search_next");
     m_keys->bind("N", "search_prev");
@@ -269,21 +299,68 @@ Navi::selectSearchMatch(int matchIndex)
     m_view->scrollTo(index, QAbstractItemView::PositionAtCenter);
 }
 
+// Move `steps` matches of the remembered term away from the cursor. The
+// matches are recomputed for the current directory every time, so this works
+// after changing directory, reloading or toggling hidden files, and always
+// starts from the cursor row (not from where the last '/' was typed).
 void
-Navi::searchMatchPrev()
+Navi::jumpToMatch(int steps)
 {
-    if (m_searchMatchIndexes.isEmpty())
+    if (m_lastSearchText.isEmpty() || steps == 0)
         return;
+
+    m_searchMatchIndexes
+        = m_model->match(m_model->index(0, 0), Model::NameRole,
+                         m_lastSearchText, -1, Qt::MatchContains);
     const int n = m_searchMatchIndexes.size();
-    selectSearchMatch((m_searchCurrentIndex - 1 + n) % n);
+    if (n == 0)
+    {
+        m_searchCurrentIndex = -1;
+        return;
+    }
+
+    const int cur = m_view->currentIndex().isValid()
+                        ? m_view->currentIndex().row()
+                        : (steps > 0 ? -1 : m_model->rowCount());
+
+    // First match strictly after the cursor (forward) / last strictly before
+    // it (backward), wrapping around the ends. Rows are in ascending order.
+    int pos;
+    if (steps > 0)
+    {
+        pos = 0; // wrap
+        for (int i = 0; i < n; ++i)
+            if (m_searchMatchIndexes.at(i).row() > cur)
+            {
+                pos = i;
+                break;
+            }
+        pos = (pos + steps - 1) % n;
+    }
+    else
+    {
+        pos = n - 1; // wrap
+        for (int i = n - 1; i >= 0; --i)
+            if (m_searchMatchIndexes.at(i).row() < cur)
+            {
+                pos = i;
+                break;
+            }
+        pos = ((pos + steps + 1) % n + n) % n;
+    }
+    selectSearchMatch(pos);
 }
 
 void
-Navi::searchMatchNext()
+Navi::searchMatchNext(int count)
 {
-    if (m_searchMatchIndexes.isEmpty())
-        return;
-    selectSearchMatch((m_searchCurrentIndex + 1) % m_searchMatchIndexes.size());
+    jumpToMatch(qMax(1, count));
+}
+
+void
+Navi::searchMatchPrev(int count)
+{
+    jumpToMatch(-qMax(1, count));
 }
 
 void
@@ -369,12 +446,116 @@ Navi::onSearchRequested()
 }
 
 void
-Navi::onCommandRequested()
+Navi::onCommandRequested(bool shell)
 {
+    m_commandIsShell = shell;
     m_commandBar->show();
     QLineEdit *lineEdit = m_commandBar->findChild<QLineEdit *>();
+    lineEdit->setPlaceholderText(shell ? "shell command (end with & to detach)"
+                                       : "command");
     lineEdit->setFocus();
     lineEdit->selectAll();
+}
+
+// Reload the current directory and put the cursor back on the same entry
+void
+Navi::reloadKeepCursor()
+{
+    const QString name
+        = m_model->data(m_view->currentIndex(), Model::NameRole).toString();
+    m_model->setPath(m_model->path(), name);
+}
+
+// Run `command` with /bin/sh -c in the directory being viewed.
+//   NAVI_FILE   the current entry (absolute path)
+//   NAVI_DIR    the directory being viewed
+//   NAVI_MARKS  all marked paths, one per line
+// Runs asynchronously; the result is shown in the status bar and the listing
+// is reloaded afterwards, since the command probably changed it. A trailing
+// '&' starts it detached (GUI programs) with no result reporting.
+void
+Navi::runShell(const QString &command)
+{
+    QString cmd = command.trimmed();
+    const bool detach = cmd.endsWith('&');
+    if (detach)
+        cmd = cmd.chopped(1).trimmed();
+    if (cmd.isEmpty())
+        return;
+
+    const QString dir = m_model->path();
+
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert("NAVI_DIR", dir);
+    env.insert("NAVI_MARKS", m_model->marks().join('\n'));
+    const QString current
+        = m_model->data(m_view->currentIndex(), Model::NameRole).toString();
+    if (!current.isEmpty())
+        env.insert("NAVI_FILE", QDir(dir).filePath(current));
+
+    auto *p = new QProcess(this);
+    p->setProgram("/bin/sh");
+    p->setArguments({"-c", cmd});
+    p->setWorkingDirectory(dir);
+    p->setProcessEnvironment(env);
+    p->setStandardInputFile(QProcess::nullDevice()); // never wait for input
+
+    if (detach)
+    {
+        const bool ok = p->startDetached();
+        p->deleteLater();
+        m_statusBar->showMessage(ok ? "Started: " + cmd
+                                    : "Failed to start: " + cmd,
+                                 5000);
+        return;
+    }
+
+    // stdout is discarded; stderr is read as it arrives (so a chatty command
+    // can't fill the pipe and stall) and only the start is kept for the status
+    // bar.
+    p->setStandardOutputFile(QProcess::nullDevice());
+    auto errors = std::make_shared<QByteArray>();
+    connect(p, &QProcess::readyReadStandardError, this, [p, errors]()
+    {
+        const QByteArray data = p->readAllStandardError();
+        if (errors->size() < 4096)
+            errors->append(data.left(4096 - errors->size()));
+    });
+
+    connect(p, &QProcess::errorOccurred, this,
+            [this, p, cmd](QProcess::ProcessError error)
+    {
+        if (error != QProcess::FailedToStart)
+            return; // other errors are followed by finished()
+        m_statusBar->showMessage("Failed to start shell: " + cmd, 8000);
+        p->deleteLater();
+    });
+
+    connect(p, &QProcess::finished, this,
+            [this, p, cmd, dir, errors](int code, QProcess::ExitStatus status)
+    {
+        QString msg;
+        if (status == QProcess::CrashExit)
+            msg = "Crashed: " + cmd;
+        else if (code == 0)
+            msg = "Done: " + cmd;
+        else
+        {
+            const QString err
+                = QString::fromLocal8Bit(*errors).trimmed().section('\n', 0, 0);
+            msg = QString("Exit %1: %2").arg(code).arg(err.isEmpty() ? cmd
+                                                                    : err);
+        }
+        m_statusBar->showMessage(msg, 8000);
+        p->deleteLater();
+
+        // Only if the user is still looking at the directory it ran in
+        if (m_model->path() == dir)
+            reloadKeepCursor();
+    });
+
+    m_statusBar->showMessage("Running: " + cmd);
+    p->start();
 }
 
 void
@@ -437,16 +618,20 @@ Navi::initCommandMap()
         onCommandRequested();
     };
 
+    m_commandMap["shell_command"] = [this](int count)
+    {
+        (void)count;
+        onCommandRequested(true);
+    };
+
     m_commandMap["search_next"] = [this](int count)
     {
-        for (int i = 0; i < qMax(1, count); ++i)
-            searchMatchNext();
+        searchMatchNext(count);
     };
 
     m_commandMap["search_prev"] = [this](int count)
     {
-        for (int i = 0; i < qMax(1, count); ++i)
-            searchMatchPrev();
+        searchMatchPrev(count);
     };
 
     m_commandMap["toggle_hidden"] = [this](int count)
@@ -476,7 +661,7 @@ Navi::initCommandMap()
     m_commandMap["refresh"] = [this](int count)
     {
         (void)count;
-        m_model->setPath(m_model->path());
+        reloadKeepCursor();
     };
 
     m_commandMap["mark_list"] = [this](int count)
@@ -489,6 +674,11 @@ Navi::initCommandMap()
             index = m_tabWidget->addTab(m_markList, "Mark List");
         m_tabWidget->setCurrentIndex(index);
         m_markList->show(); // hidden when its tab was closed
+    };
+
+    m_commandMap["copy"] = [this](int count)
+    {
+        (void)count;
     };
 }
 

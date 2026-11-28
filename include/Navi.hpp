@@ -34,21 +34,24 @@ public:
     void highlightPrev();
     void gotoLastEntry();
     void gotoFirstEntry();
-    void searchMatchNext();
-    void searchMatchPrev();
+    void searchMatchNext(int count = 1);
+    void searchMatchPrev(int count = 1);
     void open();
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
 
 private:
+    void jumpToMatch(int steps); // steps > 0: forward, < 0: backward
     void initUI();
     void initConnections();
     void initShortcuts();
     void handleCurrentIndexChanged(const QModelIndex &current,
                                    const QModelIndex &previous);
     void onSearchRequested();
-    void onCommandRequested();
+    void onCommandRequested(bool shell = false);
+    void runShell(const QString &command);
+    void reloadKeepCursor();
     void onSearchTextChanged(const QString &text);
     void selectSearchMatch(int matchIndex);
     void focusView();
@@ -65,6 +68,7 @@ private:
     PathBar *m_pathBar           = nullptr;
     SearchBar *m_searchBar       = nullptr;
     CommandBar *m_commandBar     = nullptr;
+    bool m_commandIsShell        = false; // what Enter in the bar means
     StatusBar *m_statusBar       = nullptr;
     MarkList *m_markList         = nullptr;
     TabWidget *m_tabWidget       = nullptr;
@@ -72,8 +76,9 @@ private:
     int m_searchOriginRow        = -1; // row selected when '/' was pressed
     QModelIndexList m_searchMatchIndexes;
     QString m_initialPath;
-
     void gotoRow(int row);
+
+    QString m_lastSearchText; // term committed with Enter; used by n / N
 
     KeyHandler *m_keys = nullptr;
     // count == 0 means no numeric prefix was typed

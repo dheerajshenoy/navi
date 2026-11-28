@@ -12,6 +12,12 @@ SearchBar::SearchBar(QWidget *parent) : QWidget(parent)
     setFocusPolicy(Qt::ClickFocus);
 }
 
+QString
+SearchBar::text() const
+{
+    return m_searchInput->text();
+}
+
 void
 SearchBar::initUI()
 {
