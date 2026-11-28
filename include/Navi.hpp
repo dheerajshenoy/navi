@@ -33,6 +33,7 @@ public:
     void gotoFirstEntry();
     void searchMatchNext();
     void searchMatchPrev();
+    void open();
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
@@ -48,6 +49,7 @@ private:
     void selectSearchMatch(int matchIndex);
     void focusView();
     void refreshStatusBar();
+    void toggleHidden();
     void parseArgs(const argparse::ArgumentParser &parser);
     void initCommandMap();
 

@@ -7,6 +7,7 @@
 #include "StatusBar.hpp"
 #include "TableView.hpp"
 
+#include <QDesktopServices>
 #include <QDir>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -179,6 +180,8 @@ Navi::initShortcuts()
     m_keys->bind("<C-l>", "focus_pathbar");
     m_keys->bind("n", "search_next");
     m_keys->bind("N", "search_prev");
+    m_keys->bind(".", "toggle_hidden");
+    m_keys->bind("o", "open");
 }
 
 void
@@ -284,6 +287,22 @@ Navi::handleCurrentIndexChanged(const QModelIndex &current,
 }
 
 void
+Navi::toggleHidden()
+{
+    const QString name
+        = m_model->data(m_view->currentIndex(), Model::NameRole).toString();
+
+    m_model->setShowHidden(!m_model->showHidden());
+
+    // rows changed, so earlier search matches point at the wrong entries
+    m_searchMatchIndexes.clear();
+    m_searchCurrentIndex = -1;
+
+    const int row = name.isEmpty() ? -1 : m_model->rowOf(name);
+    gotoRow(row < 0 ? 0 : row);
+}
+
+void
 Navi::refreshStatusBar()
 {
     m_statusBar->setEntry(m_model->entry(m_view->currentIndex()));
@@ -365,7 +384,7 @@ Navi::initCommandMap()
     m_commandMap["toggle_hidden"] = [this](int count)
     {
         (void)count;
-        m_model->setShowHidden(!m_model->showHidden());
+        toggleHidden();
     };
 
     m_commandMap["focus_pathbar"] = [this](int count)
@@ -378,6 +397,18 @@ Navi::initCommandMap()
     {
         (void)count;
         close();
+    };
+
+    m_commandMap["open"] = [this](int count)
+    {
+        (void)count;
+        open();
+    };
+
+    m_commandMap["refresh"] = [this](int count)
+    {
+        (void)count;
+        m_model->setPath(m_model->path());
     };
 }
 
@@ -398,4 +429,22 @@ Navi::eventFilter(QObject *obj, QEvent *event)
     }
 
     return QMainWindow::eventFilter(obj, event);
+}
+
+void
+Navi::open()
+{
+    const QModelIndex index = m_view->currentIndex();
+    if (!index.isValid())
+        return;
+
+    const Entry *entry = m_model->entry(index);
+    if (!entry)
+        return;
+
+    if (entry->type == DT_DIR)
+        gotoChild(index);
+    else
+        QDesktopServices::openUrl(
+            QUrl::fromLocalFile(m_model->path() + "/" + entry->name));
 }
