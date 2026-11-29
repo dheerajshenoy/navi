@@ -82,6 +82,13 @@ private:
     void moveOperation();
     void showFileProperties();
 
+    // File operations on explicit paths (paste and drag and drop share them)
+    QStringList copyPaths(const QStringList &paths, const QString &dstDir);
+    QStringList movePaths(const QStringList &paths, const QString &dstDir);
+    void startDrag(View *view);
+    void handleDrop(const QStringList &paths, const QString &dstDir,
+                    Qt::DropAction action);
+
     // Per-tab state: the active View owns the Model and TableView
     View *addView(const QString &path);
     void onCurrentTabChanged(int index);

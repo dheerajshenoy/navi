@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QStringList>
 #include <QTableView>
 
 class TableView : public QTableView
@@ -21,9 +22,28 @@ public:
     }
 
 signals:
+    // The user started dragging; Navi decides which paths go along
+    void dragRequested();
+    // Files dropped on the list. `targetDir` is the folder under the cursor,
+    // or the current directory. `action` is IgnoreAction when the user did
+    // not ask for one (no Ctrl/Shift): the receiver picks a default.
+    void filesDropped(const QStringList &paths, const QString &targetDir,
+                      Qt::DropAction action);
     void currentIndexChanged(const QModelIndex &current,
                              const QModelIndex &previous);
 
+protected:
+    void startDrag(Qt::DropActions supportedActions) override;
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent *event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+
 private:
+    void setDropRow(int row);
+    QString dropTarget(const QPoint &pos, QModelIndex *folderRow) const;
     void scrollHalfPage(int direction); // +1 down, -1 up
+
+    int m_dropRow = -1; // folder row highlighted while dragging over it
 };

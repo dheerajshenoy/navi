@@ -18,6 +18,10 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDrag>
+#include <QFontMetrics>
+#include <QMimeData>
+#include <QPainter>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -409,6 +413,12 @@ Navi::addView(const QString &path)
     const int index = m_tabWidget->addTab(view, path);
     if (!m_activeView)
         m_activeView = view;
+
+    connect(tv, &TableView::dragRequested, this,
+            [this, view]() { startDrag(view); });
+    connect(tv, &TableView::filesDropped, this,
+            [this](const QStringList &paths, const QString &dir,
+                   Qt::DropAction action) { handleDrop(paths, dir, action); });
 
     connect(tv, &TableView::clicked, this,
             [this](const QModelIndex &idx) { gotoChild(idx); });
@@ -1081,6 +1091,47 @@ Navi::paste()
     }
 }
 
+// Copy `paths` into `dstDir`. Returns one message per failure.
+QStringList
+Navi::copyPaths(const QStringList &paths, const QString &dstDir)
+{
+    const QDir dir(dstDir);
+    QStringList failures;
+
+    for (const QString &srcPath : paths)
+    {
+        const QString name    = baseName(srcPath);
+        const QString dstPath = dir.filePath(name);
+
+        QString error;
+        if (!copyOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
+            failures << QStringLiteral("%1: %2").arg(name, error);
+    }
+    if (!failures.isEmpty())
+        qWarning().noquote() << "Copy failed for:\n  " << failures.join("\n  ");
+    return failures;
+}
+
+QStringList
+Navi::movePaths(const QStringList &paths, const QString &dstDir)
+{
+    const QDir dir(dstDir);
+    QStringList failures;
+
+    for (const QString &srcPath : paths)
+    {
+        const QString name    = baseName(srcPath);
+        const QString dstPath = dir.filePath(name);
+
+        QString error;
+        if (!moveOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
+            failures << QStringLiteral("%1: %2").arg(name, error);
+    }
+    if (!failures.isEmpty())
+        qWarning().noquote() << "Move failed for:\n  " << failures.join("\n  ");
+    return failures;
+}
+
 void
 Navi::copyOperation()
 {
@@ -1093,32 +1144,14 @@ Navi::copyOperation()
     if (markedFiles.isEmpty())
         return;
 
-    const QDir dstDir(model()->path());
-    QStringList failures;
-
-    for (const QString &srcPath : markedFiles)
-    {
-        const QString name    = baseName(srcPath);
-        const QString dstPath = dstDir.filePath(name);
-
-        QString error;
-        if (!copyOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
-            failures << QStringLiteral("%1: %2").arg(name, error);
-    }
-
+    copyPaths(markedFiles, model()->path());
     reloadKeepCursor();
-
-    if (!failures.isEmpty())
-        qWarning().noquote() << "Copy failed for:\n  " << failures.join("\n  ");
-
     src->model()->clearMarks();
 }
 
 void
 Navi::moveOperation()
 {
-    // Marks live in the tab where copy/move was issued; the destination is
-    // the tab being viewed now
     View *src = m_pendingView;
     if (!src)
         return;
@@ -1126,24 +1159,89 @@ Navi::moveOperation()
     if (markedFiles.isEmpty())
         return;
 
-    const QDir dstDir(model()->path());
-    QStringList failures;
-
-    for (const QString &srcPath : markedFiles)
-    {
-        const QString name    = baseName(srcPath);
-        const QString dstPath = dstDir.filePath(name);
-
-        QString error;
-        if (!moveOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
-            failures << QStringLiteral("%1: %2").arg(name, error);
-    }
-
+    movePaths(markedFiles, model()->path());
     src->model()->clearMarks();
     reloadKeepCursor();
+}
 
-    if (!failures.isEmpty())
-        qWarning().noquote() << "Move failed for:\n  " << failures.join("\n  ");
+// Begin dragging the marked files, or the highlighted one if nothing is marked
+void
+Navi::startDrag(View *view)
+{
+    QStringList paths = view->model()->marks();
+    if (paths.isEmpty())
+    {
+        const QModelIndex cur = view->tableView()->currentIndex();
+        if (!cur.isValid())
+            return;
+        paths << view->model()->fullPath(cur);
+    }
+
+    QList<QUrl> urls;
+    for (const QString &p : std::as_const(paths))
+        urls << QUrl::fromLocalFile(p);
+
+    auto *mime = new QMimeData;
+    mime->setUrls(urls);
+
+    // Small badge so it is clear what is being carried
+    const QString label
+        = paths.size() == 1 ? baseName(paths.first())
+                            : QString("%1 files").arg(paths.size());
+    const QFontMetrics fm(font());
+    QPixmap pixmap(fm.horizontalAdvance(label) + 16, fm.height() + 8);
+    pixmap.fill(palette().highlight().color());
+    {
+        QPainter p(&pixmap);
+        p.setPen(palette().highlightedText().color());
+        p.drawText(pixmap.rect(), Qt::AlignCenter, label);
+    }
+
+    auto *drag = new QDrag(view->tableView());
+    drag->setMimeData(mime);
+    drag->setPixmap(pixmap);
+    drag->exec(Qt::CopyAction | Qt::MoveAction, Qt::MoveAction);
+
+    // Dropped into another app or tab: show whatever changed
+    reloadKeepCursor();
+}
+
+// Files dropped on a file list. No modifier: move within a filesystem, copy
+// across filesystems (like most file managers).
+void
+Navi::handleDrop(const QStringList &paths, const QString &dstDir,
+                 Qt::DropAction action)
+{
+    QStringList todo;
+    for (const QString &p : paths)
+    {
+        const QString src = QDir::cleanPath(p);
+        // Dropping a folder into itself, or a file where it already is
+        if (dstDir == src || dstDir.startsWith(src + '/'))
+            continue;
+        if (dirName(src) == QDir::cleanPath(dstDir))
+            continue;
+        todo << src;
+    }
+    if (todo.isEmpty())
+        return;
+
+    if (action == Qt::IgnoreAction)
+    {
+        struct stat s{}, d{};
+        const bool sameFs
+            = ::stat(dirName(todo.first()).toLocal8Bit().constData(), &s) == 0
+              && ::stat(dstDir.toLocal8Bit().constData(), &d) == 0
+              && s.st_dev == d.st_dev;
+        action = sameFs ? Qt::MoveAction : Qt::CopyAction;
+    }
+
+    if (action == Qt::MoveAction)
+        movePaths(todo, dstDir);
+    else
+        copyPaths(todo, dstDir);
+
+    reloadKeepCursor();
 }
 
 void
