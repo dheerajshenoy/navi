@@ -1,6 +1,7 @@
 #include "PreviewPanel.hpp"
 
 #include "ImageWidget.hpp"
+#include "VideoThumbnailer.hpp"
 
 #include <QFile>
 #include <QImageReader>
@@ -103,6 +104,14 @@ PreviewPanel::setPath(const QString &path)
         setCurrentWidget(m_textEdit);
         file.close();
     }
+#ifdef NAVI_HAS_FFMPEG
+    else if (mimeTypeName.startsWith("video/"))
+    {
+        QImage thumbnail = videoThumbnail(m_path);
+        if (!thumbnail.isNull())
+            m_imageWidget->setImage(thumbnail);
+    }
+#endif
     else if (mimeTypeName.startsWith("image/"))
     {
         // Decoded asynchronously; the widget switches when it is ready

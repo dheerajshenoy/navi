@@ -9,9 +9,18 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
+option(NAVI_ENABLE_FFMPEG "Video thumbnails via FFmpeg" ON)
+
 include(GNUInstallDirs)
 
+find_package(PkgConfig REQUIRED)
 find_package(Qt6 COMPONENTS Core Gui Widgets REQUIRED)
+
+if(NAVI_ENABLE_FFMPEG)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(FFMPEG IMPORTED_TARGET
+        libavformat libavcodec libswscale libavutil)   # no REQUIRED
+endif()
 
 
 add_executable(${PROJECT_NAME}
@@ -28,6 +37,7 @@ add_executable(${PROJECT_NAME}
     src/TabWidget.cpp
     src/MarkList.cpp
     src/CommandBar.cpp
+    src/VideoThumbnailer.cpp
 
     include/TableView.hpp
     include/Model.hpp
@@ -41,6 +51,7 @@ add_executable(${PROJECT_NAME}
     include/TabWidget.hpp
     include/MarkList.hpp
     include/CommandBar.hpp
+    include/VideoThumbnailer.hpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE
@@ -58,6 +69,13 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Gui
     Qt6::Widgets
 )
+
+if(FFMPEG_FOUND)
+    message(STATUS "FFmpeg found: video thumbnails enabled")
+    target_sources(navi PRIVATE src/VideoThumbnailer.cpp)
+    target_link_libraries(navi PRIVATE PkgConfig::FFMPEG)
+    target_compile_definitions(navi PRIVATE NAVI_HAS_FFMPEG)
+endif()
 
 install(TARGETS ${PROJECT_NAME}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
