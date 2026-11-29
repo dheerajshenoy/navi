@@ -24,9 +24,6 @@
     - [x] Search Match Index
     - [x] File Type
     - [x] File Modification date
-
-## Essential Missing Features
-
 - File operations
     - [ ] Conflict handling on paste (overwrite / skip / rename / apply to all)
     - [ ] Progress display for copy / move / delete (with cancel)
@@ -59,7 +56,7 @@
     - [ ] Copy path / filename to system clipboard
     - [ ] System clipboard integration for files (copy in navi, paste in other apps and vice versa)
     - [x] Drag and drop to and from other applications
-    - [ ] Context menu (right click) with the basic operations
+    - [x] Context menu (right click) with the basic operations
     - [ ] Remote filesystems (SFTP, SMB, FTP, MTP) via GVfs / KIO or built-in
     - [ ] Pass marked files to shell commands (`%f`, `%s` placeholders)
 - Configuration
@@ -79,11 +76,8 @@
 - [ ] Split view with multi row tab bar for each view
 - [ ] Vertical tab bar for each view (at the top tabs do not have enough space to show longer paths if more than 2 tabs are open)
 - [ ] Customizable tab title (full path, folder name only, prefix with drive label, custom pattern using placeholders etc.)
-- [ ] Preview pane not(!) using "images" to preview text files (like all the other rather useless GUI file managers on Linux)
 - [ ] Preview pane showing pictures I can zoom into and select a region and choose "copy" or "print" or "properties" from the context menu in the preview
 - [ ] Allow to lock preview pane (so it keeps showing the same content while browsing other files)
-- [ ] Update preview pane when switching focus between file listings
-- [ ] Preview pane showing PDF files and other documents I can actually flip pages in and copy text from
 - [ ] Preview pane showing folder content as you wish (summary, images, custom information)
 - [ ] Metadata edit pane (also bulk mode, like apply "Modification Date" to the 10 selected files)
 - [ ] Log panel (what was deleted, copied, script output, ftp connection errors and so on)
