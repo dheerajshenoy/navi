@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QLabel>
+#include <QMimeDatabase>
 
 PropertiesDialog::PropertiesDialog(const QString &path, QWidget *parent)
     : m_path(path), QDialog(parent)
@@ -54,9 +55,14 @@ PropertiesDialog::initUI()
     }
 
     m_formLayout->addRow(tr("Permissions:"), new QLabel(perm, this));
+
     m_formLayout->addRow(
-        tr("Hidden:"),
-        new QLabel(file.isHidden() ? tr("Yes") : tr("No"), this));
+        tr("Mime Type:"),
+        new QLabel(file.isDir()
+                       ? tr("Directory")
+                       : QMimeDatabase().mimeTypeForFile(m_path).name(),
+                   this));
+
     m_formLayout->addRow(
         tr("SymLink:"),
         new QLabel(file.isSymLink() ? tr("Yes") : tr("No"), this));
