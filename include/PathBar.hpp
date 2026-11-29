@@ -3,6 +3,7 @@
 #include <QWidget>
 
 class QLineEdit;
+class PathCompleter;
 
 class PathBar : public QWidget
 {
@@ -23,5 +24,6 @@ private:
     void initUI();
     void initConnections();
 
-    QLineEdit *m_pathEdit = nullptr;
+    QLineEdit *m_pathEdit        = nullptr;
+    PathCompleter *m_completer   = nullptr;
 };

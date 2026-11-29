@@ -1,5 +1,7 @@
 #include "PathBar.hpp"
 
+#include "PathCompleter.hpp"
+
 #include <QDir>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -27,11 +29,26 @@ PathBar::focusEdit()
 bool
 PathBar::eventFilter(QObject *obj, QEvent *event)
 {
-    if (obj == m_pathEdit && event->type() == QEvent::KeyPress
-        && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape)
+    if (obj == m_pathEdit && event->type() == QEvent::KeyPress)
     {
-        emit cancelled();
-        return true;
+        const int key = static_cast<QKeyEvent *>(event)->key();
+        if (key == Qt::Key_Escape)
+        {
+            emit cancelled();
+            return true;
+        }
+        // Shell-style Tab completion: fill in what all matches share
+        if (key == Qt::Key_Tab)
+        {
+            const QString text = m_pathEdit->text();
+            const QString done = m_completer->complete(text);
+            if (done != text)
+            {
+                m_pathEdit->setText(done);
+                m_completer->update(done);
+            }
+            return true;
+        }
     }
     return QWidget::eventFilter(obj, event);
 }
@@ -45,6 +62,11 @@ PathBar::initUI()
     m_pathEdit->setReadOnly(false);
     m_pathEdit->setFocusPolicy(Qt::ClickFocus);
     m_pathEdit->installEventFilter(this);
+
+    m_completer = new PathCompleter(this);
+    m_pathEdit->setCompleter(m_completer);
+    connect(m_pathEdit, &QLineEdit::textEdited, m_completer,
+            &PathCompleter::update);
 
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(m_pathEdit);

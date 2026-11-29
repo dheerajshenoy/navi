@@ -46,6 +46,7 @@ add_executable(${PROJECT_NAME}
     src/TableView.cpp
     src/View.cpp
     src/PathBar.cpp
+    src/PathCompleter.cpp
     src/PreviewPanel.cpp
     src/SearchBar.cpp
     src/ImageWidget.cpp
@@ -61,6 +62,8 @@ add_executable(${PROJECT_NAME}
     include/KeyHandler.hpp
     include/Navi.hpp
     include/PathBar.hpp
+    include/PathCompleter.hpp
+    include/DirList.hpp
     include/PreviewPanel.hpp
     include/SearchBar.hpp
     include/ImageWidget.hpp
