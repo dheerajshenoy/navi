@@ -371,6 +371,7 @@ Navi::initUI()
     m_commandBar->hide();
     m_markList  = new MarkList(this);
     m_tabWidget = new TabWidget(this);
+    m_tabWidget->setMode(m_markList, "marks");
 
     // One preview shared by all tabs; each tab is a View (Model + TableView)
     QSplitter *splitter = new QSplitter(Qt::Horizontal, this);
@@ -404,6 +405,7 @@ Navi::addView(const QString &path)
     auto *view      = new View(m_config, this);
     Model *model    = view->model();
     TableView *tv   = view->tableView();
+    m_tabWidget->setMode(view, "files");
     const int index = m_tabWidget->addTab(view, path);
     if (!m_activeView)
         m_activeView = view;
@@ -474,6 +476,12 @@ Navi::addView(const QString &path)
     return view;
 }
 
+bool
+Navi::markListActive() const
+{
+    return m_tabWidget->currentWidget() == m_markList;
+}
+
 QList<View *>
 Navi::views() const
 {
@@ -500,9 +508,16 @@ Navi::tableView() const
 void
 Navi::onCurrentTabChanged(int index)
 {
+    m_keys->setMode(m_tabWidget->mode(index));
+
     auto *view = qobject_cast<View *>(m_tabWidget->widget(index));
     if (!view)
-        return; // e.g. the mark list: keep showing the last View
+    {
+        // The mark list: keep showing the last View, give the list the keys
+        if (m_tabWidget->widget(index) == m_markList)
+            m_markList->focusList();
+        return;
+    }
     m_activeView = view;
 
     clearSearchMatches();
@@ -657,42 +672,54 @@ Navi::initShortcuts()
             it->second(count, args);
     });
 
+    // Global: active in every tab. Commands such as highlight_next act on
+    // whatever the current tab shows (file list or mark list).
     for (int i = 1; i <= 9; ++i)
         m_keys->bind("<A-" + QString::number(i) + ">", "goto_tab",
                      QString::number(i));
-
-    m_keys->bind("J", "preview_next_page");
-    m_keys->bind("K", "preview_prev_page");
     m_keys->bind("<C-t>", "new_tab");
     m_keys->bind("<C-w>", "close_tab");
-    m_keys->bind("<C-a>", "mark_all");
-    m_keys->bind("<Esc>", "clear_marks");
-    m_keys->bind("v", "visual_selection_mode");
     m_keys->bind("<C-d>", "page_down");
     m_keys->bind("<C-u>", "page_up");
-    m_keys->bind("zz", "centerscreen");
-    m_keys->bind("<Space>", "toggle_mark");
-    m_keys->bind("<S-Space>", "toggle_reverse_mark");
     m_keys->bind("h", "goto_parent");
     m_keys->bind("j", "highlight_next");
     m_keys->bind("k", "highlight_prev");
-    m_keys->bind("l", "goto_child");
     m_keys->bind("G", "goto_last");
     m_keys->bind("gg", "goto_first");
-    m_keys->bind("?", "search_backward");
-    m_keys->bind("/", "search");
-    m_keys->bind(":", "command");
-    m_keys->bind("!", "shell_command");
-    m_keys->bind("<C-l>", "focus_pathbar");
-    m_keys->bind("n", "search_next");
-    m_keys->bind("N", "search_prev");
-    m_keys->bind(".", "toggle_hidden");
-    m_keys->bind("o", "open");
-    m_keys->bind("y", "copy");
-    m_keys->bind("x", "move");
-    m_keys->bind("p", "paste");
-    m_keys->bind("d", "trash");
-    m_keys->bind("D", "delete");
+
+    // Mode-specific: override or extend the global keys for one kind of tab
+    const auto files = [this](const QString &keys, const QString &cmd)
+    { m_keys->bind(keys, cmd, QString(), "files"); };
+    const auto marks = [this](const QString &keys, const QString &cmd)
+    { m_keys->bind(keys, cmd, QString(), "marks"); };
+
+    files("J", "preview_next_page");
+    files("K", "preview_prev_page");
+    files("<C-a>", "mark_all");
+    files("<Esc>", "clear_marks");
+    files("v", "visual_selection_mode");
+    files("zz", "centerscreen");
+    files("<Space>", "toggle_mark");
+    files("<S-Space>", "toggle_reverse_mark");
+    files("l", "goto_child");
+    files("?", "search_backward");
+    files("/", "search");
+    files(":", "command");
+    files("!", "shell_command");
+    files("<C-l>", "focus_pathbar");
+    files("n", "search_next");
+    files("N", "search_prev");
+    files(".", "toggle_hidden");
+    files("o", "open");
+    files("y", "copy");
+    files("x", "move");
+    files("p", "paste");
+    files("d", "trash");
+    files("D", "delete");
+
+    marks("d", "unmark");
+
+    m_keys->setMode(m_tabWidget->currentMode());
 }
 
 // Forget the current matches and hide the [n/total] counter
@@ -911,6 +938,7 @@ void
 Navi::onCommandRequested(bool shell)
 {
     m_commandIsShell = shell;
+    m_commandBar->setShellMode(shell);
     m_commandBar->show();
     QLineEdit *lineEdit = m_commandBar->findChild<QLineEdit *>();
     lineEdit->setPlaceholderText(shell ? "shell command (end with & to detach)"
@@ -1171,12 +1199,24 @@ Navi::initCommandMap()
 
     m_commandMap["page_down"] = [this](int count, const QString &)
     {
+        if (markListActive())
+        {
+            (void)count;
+            m_markList->pageDown();
+            return;
+        }
         (void)count;
         tableView()->pageDown();
     };
 
     m_commandMap["page_up"] = [this](int count, const QString &)
     {
+        if (markListActive())
+        {
+            (void)count;
+            m_markList->pageUp();
+            return;
+        }
         (void)count;
         tableView()->pageUp();
     };
@@ -1216,8 +1256,19 @@ Navi::initCommandMap()
 
     m_commandMap["goto_parent"] = [this](int count, const QString &)
     {
+        if (markListActive())
+        {
+            m_tabWidget->setCurrentWidget(currentView());
+            return;
+        }
         (void)count;
         gotoParent();
+    };
+
+    m_commandMap["unmark"] = [this](int, const QString &)
+    {
+        if (markListActive())
+            m_markList->removeCurrent();
     };
 
     m_commandMap["goto_child"] = [this](int count, const QString &)
@@ -1228,18 +1279,38 @@ Navi::initCommandMap()
 
     m_commandMap["highlight_next"] = [this](int count, const QString &)
     {
+        if (markListActive())
+        {
+            for (int i = 0; i < qMax(1, count); ++i)
+                m_markList->highlightNext();
+            return;
+        }
         for (int i = 0; i < qMax(1, count); ++i)
             highlightNext();
     };
 
     m_commandMap["highlight_prev"] = [this](int count, const QString &)
     {
+        if (markListActive())
+        {
+            for (int i = 0; i < qMax(1, count); ++i)
+                m_markList->highlightPrev();
+            return;
+        }
         for (int i = 0; i < qMax(1, count); ++i)
             highlightPrev();
     };
 
     m_commandMap["goto_last"] = [this](int count, const QString &)
     {
+        if (markListActive())
+        {
+            if (count > 0)
+                m_markList->gotoRow(count - 1);
+            else
+                m_markList->gotoLast();
+            return;
+        }
         if (count > 0)
             gotoRow(count - 1);
         else
@@ -1248,6 +1319,11 @@ Navi::initCommandMap()
 
     m_commandMap["goto_first"] = [this](int count, const QString &)
     {
+        if (markListActive())
+        {
+            m_markList->gotoRow(count > 0 ? count - 1 : 0);
+            return;
+        }
         gotoRow(count > 0 ? count - 1 : 0);
     };
 
@@ -1366,6 +1442,12 @@ Navi::initCommandMap()
         (void)count;
         permanentDelete();
     };
+
+    QStringList names;
+    for (const auto &entry : m_commandMap)
+        names << entry.first;
+    names.sort();
+    m_commandBar->setCompletions(names);
 }
 
 bool
@@ -1381,6 +1463,19 @@ Navi::eventFilter(QObject *obj, QEvent *event)
         else if (event->type() == QEvent::FocusOut)
         {
             m_keys->reset(); // don't carry a half-typed sequence elsewhere
+        }
+    }
+    else if (auto *w = qobject_cast<QWidget *>(obj);
+             w && (w == m_markList || m_markList->isAncestorOf(w)))
+    {
+        if (event->type() == QEvent::KeyPress)
+        {
+            if (m_keys->handleKeyPress(static_cast<QKeyEvent *>(event)))
+                return true;
+        }
+        else if (event->type() == QEvent::FocusOut)
+        {
+            m_keys->reset();
         }
     }
     else if (event->type() == QEvent::KeyPress)

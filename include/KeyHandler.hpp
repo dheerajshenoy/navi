@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <vector>
 
 class QKeyEvent;
 
@@ -21,6 +22,11 @@ class QKeyEvent;
 // to the dispatcher as `count` (0 means no count was typed). A leading "0"
 // is only treated as a count digit when a count is already in progress, so
 // "0" itself can still be bound.
+//
+// Modes (like Emacs major modes): bind() takes an optional mode name. The
+// empty mode is global and always active; setMode("files") additionally
+// activates the "files" bindings, which win over global ones for the same
+// keys. Switch the mode when the kind of buffer being edited changes.
 //
 // When a sequence is both a complete binding and a prefix of a longer one
 // (e.g. "g" and "gg"), it fires after `timeout` ms if nothing else is typed.
@@ -44,7 +50,10 @@ public:
 
     // Returns false if `keys` could not be parsed.
     bool bind(const QString &keys, const QString &command,
-              const QString &args = QString());
+              const QString &args = QString(), const QString &mode = QString());
+
+    // Active mode; "" means only the global bindings.
+    void setMode(const QString &mode);
 
     // Returns true if the event was consumed.
     bool handleKeyPress(const QKeyEvent *event);
@@ -64,9 +73,14 @@ private:
     static QStringList parse(const QString &keys);
     void fire();
     void onTimeout();
+    void resetNodes();
+    const Node *pick() const; // highest-priority node with a command
 
-    Node m_root;
-    Node *m_node = &m_root;
+    std::map<QString, Node> m_roots; // mode -> bindings ("" = global)
+    QString m_mode;
+    // Current position in each active keymap, highest priority first
+    std::vector<Node *> m_nodes;
+    bool m_pending = false; // a sequence is partly typed
     QString m_count;
     QTimer m_timer;
     Dispatcher m_dispatcher;

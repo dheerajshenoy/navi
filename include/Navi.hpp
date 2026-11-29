@@ -86,6 +86,7 @@ private:
     View *addView(const QString &path);
     void onCurrentTabChanged(int index);
     QList<View *> views() const;
+    bool markListActive() const;
     Model *model() const;
     TableView *tableView() const;
 

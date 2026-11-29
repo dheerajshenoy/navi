@@ -199,13 +199,13 @@ KeyHandler::parse(const QString &keys)
 
 bool
 KeyHandler::bind(const QString &keys, const QString &command,
-                 const QString &args)
+                 const QString &args, const QString &mode)
 {
     const QStringList tokens = parse(keys);
     if (tokens.isEmpty())
         return false;
 
-    Node *node = &m_root;
+    Node *node = &m_roots[mode];
     for (const QString &t : tokens)
     {
         auto &child = node->children[t];
@@ -215,23 +215,59 @@ KeyHandler::bind(const QString &keys, const QString &command,
     }
     node->command = command;
     node->args    = args;
+
+    resetNodes(); // roots may have just been created
     return true;
+}
+
+void
+KeyHandler::setMode(const QString &mode)
+{
+    m_mode = mode;
+    reset();
+}
+
+// Point every active keymap at its root, mode-specific first
+void
+KeyHandler::resetNodes()
+{
+    m_nodes.clear();
+    if (!m_mode.isEmpty())
+    {
+        auto it = m_roots.find(m_mode);
+        if (it != m_roots.end())
+            m_nodes.push_back(&it->second);
+    }
+    auto global = m_roots.find(QString());
+    if (global != m_roots.end())
+        m_nodes.push_back(&global->second);
+    m_pending = false;
+}
+
+const KeyHandler::Node *
+KeyHandler::pick() const
+{
+    for (const Node *n : m_nodes)
+        if (!n->command.isEmpty())
+            return n;
+    return nullptr;
 }
 
 void
 KeyHandler::reset()
 {
     m_timer.stop();
-    m_node = &m_root;
+    resetNodes();
     m_count.clear();
 }
 
 void
 KeyHandler::fire()
 {
-    const QString command = m_node->command;
+    const Node *node   = pick();
+    const QString command = node ? node->command : QString();
+    const QString args    = node ? node->args : QString();
     const int count       = m_count.toInt();
-    const QString args    = m_node->args;
     reset();
     if (m_dispatcher && !command.isEmpty())
         m_dispatcher(command, count, args);
@@ -240,7 +276,7 @@ KeyHandler::fire()
 void
 KeyHandler::onTimeout()
 {
-    if (m_node != &m_root && !m_node->command.isEmpty())
+    if (m_pending && pick())
         fire();
     else
         reset();
@@ -254,7 +290,7 @@ KeyHandler::handleKeyPress(const QKeyEvent *event)
         return false; // lone modifier etc.: don't disturb pending state
 
     m_timer.stop();
-    const bool pending = m_node != &m_root;
+    const bool pending = m_pending;
 
     // Esc cancels a half-typed count / sequence; otherwise it is a normal key
     if (token == "<Esc>" && (pending || !m_count.isEmpty()))
@@ -272,8 +308,16 @@ KeyHandler::handleKeyPress(const QKeyEvent *event)
         return true;
     }
 
-    auto it = m_node->children.find(token);
-    if (it == m_node->children.end())
+    // Advance every active keymap; keep those that know this key
+    std::vector<Node *> next;
+    for (Node *n : m_nodes)
+    {
+        auto it = n->children.find(token);
+        if (it != n->children.end())
+            next.push_back(it->second.get());
+    }
+
+    if (next.empty())
     {
         // Unbound: swallow it if it broke a sequence/count, else let it
         // through to the view (arrows, etc.).
@@ -282,9 +326,10 @@ KeyHandler::handleKeyPress(const QKeyEvent *event)
         return consumed;
     }
 
-    m_node = it->second.get();
-    if (m_node->children.empty())
-        fire();
+    m_nodes   = std::move(next);
+    m_pending = true;
+    if (m_nodes.front()->children.empty())
+        fire(); // the highest-priority keymap has nothing longer to wait for
     else
         m_timer.start(); // wait for more keys; fires/clears on timeout
     return true;

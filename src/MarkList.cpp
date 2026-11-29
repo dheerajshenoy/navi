@@ -61,3 +61,62 @@ MarkList::clearMarks()
 {
     m_listWidget->clear();
 }
+
+void
+MarkList::highlightNext()
+{
+    gotoRow(qMax(0, m_listWidget->currentRow()) + 1);
+}
+
+void
+MarkList::highlightPrev()
+{
+    gotoRow(qMax(0, m_listWidget->currentRow()) - 1);
+}
+
+void
+MarkList::gotoRow(int row)
+{
+    const int n = m_listWidget->count();
+    if (n == 0)
+        return;
+    m_listWidget->setCurrentRow(qBound(0, row, n - 1));
+    m_listWidget->scrollToItem(m_listWidget->currentItem());
+}
+
+void
+MarkList::gotoLast()
+{
+    gotoRow(m_listWidget->count() - 1);
+}
+
+void
+MarkList::pageDown()
+{
+    const int step = qMax(1, m_listWidget->viewport()->height()
+                                 / qMax(1, m_listWidget->sizeHintForRow(0))
+                                 / 2);
+    gotoRow(qMax(0, m_listWidget->currentRow()) + step);
+}
+
+void
+MarkList::pageUp()
+{
+    const int step = qMax(1, m_listWidget->viewport()->height()
+                                 / qMax(1, m_listWidget->sizeHintForRow(0))
+                                 / 2);
+    gotoRow(qMax(0, m_listWidget->currentRow()) - step);
+}
+
+void
+MarkList::removeCurrent()
+{
+    if (QListWidgetItem *item = m_listWidget->currentItem())
+        emit markRemoveRequested(item->text());
+}
+
+void
+MarkList::focusList()
+{
+    m_listWidget->setFocus();
+}

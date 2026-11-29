@@ -16,6 +16,16 @@ public:
     void removeMark(const QString &path);
     void clearMarks();
 
+    // Cursor movement for the key handler (vim-style)
+    void highlightNext();
+    void highlightPrev();
+    void gotoRow(int row); // clamped to the list
+    void gotoLast();
+    void pageDown();
+    void pageUp();
+    void removeCurrent(); // ask for the highlighted mark to be removed
+    void focusList();
+
 signals:
     void markRemoveRequested(const QString &path); // Delete on an item
     void markActivated(const QString &path);       // Enter / double-click
