@@ -1,11 +1,14 @@
 #include "PreviewPanel.hpp"
 
-#ifdef NAVI_HAS_MUPDF
-    #include "DocumentThumbnailer.hpp"
-#endif
-
 #ifdef NAVI_HAS_FFMPEG
     #include "VideoThumbnailer.hpp"
+#endif
+
+#ifdef NAVI_HAS_MUPDF
+    #include "MuPDFThumbnailer.hpp"
+#endif
+#ifdef NAVI_HAS_DJVU
+    #include "DjVuThumbnailer.hpp"
 #endif
 
 #include "ImageWidget.hpp"
@@ -25,7 +28,6 @@
 #include <QTextEdit>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
-#include <memory>
 
 #ifdef NAVI_HAS_MUPDF
 namespace
@@ -123,6 +125,26 @@ PreviewPanel::initConnections()
         m_textEdit->setPlainText(contents);
         setCurrentWidget(m_textEdit);
     });
+
+    m_docWatcher = new QFutureWatcher<DocumentPage>(this);
+    connect(m_docWatcher, &QFutureWatcher<DocumentPage>::finished, this,
+            [this]()
+    {
+        // Selection moved on while reading: drop the result
+        if (m_docPath != m_path)
+            return;
+
+        const DocumentPage docpage = m_docWatcher->result();
+        if (docpage.image.isNull())
+        {
+            showFileInfo();
+            return;
+        }
+
+        m_imageWidget->setImage(docpage.image);
+        m_pageCount = docpage.pageCount;
+        setCurrentWidget(m_imageWidget);
+    });
 }
 
 void
@@ -133,7 +155,7 @@ PreviewPanel::loadImageThumbnailAsync(const QString &path)
 #ifdef NAVI_HAS_IMAGEMAGICK
     m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
     {
-        constexpr int targetWidth = 1024;
+        constexpr int targetWidth = 256;
         return imageThumbnail(path, targetWidth);
     }));
 #else
@@ -168,16 +190,47 @@ PreviewPanel::loadVideoThumbnailAsync(const QString &path)
 }
 
 void
-PreviewPanel::loadDocumentThumbnailAsync(const QString &path)
+PreviewPanel::loadMuPDFThumbnailAsync(const QString &path, int pageNum)
 {
 #ifdef NAVI_HAS_MUPDF
-    m_imagePath = path;
+    m_docPath = path;
 
-    m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
+    m_docWatcher->setFuture(QtConcurrent::run([path, pageNum]() -> DocumentPage
     {
         constexpr int targetWidth = 1024;
-        return documentThumbnail(path, targetWidth);
+        return MuPDFThumbnail(path, targetWidth, pageNum);
     }));
+#endif
+}
+
+void
+PreviewPanel::loadDjVuThumbnailAsync(const QString &path, int pageNum)
+{
+#ifdef NAVI_HAS_DJVU
+    m_docPath = path;
+
+    m_docWatcher->setFuture(QtConcurrent::run([path, pageNum]() -> DocumentPage
+    {
+        constexpr int targetWidth = 1024;
+        return DjVuThumbnail(path, targetWidth, pageNum);
+    }));
+#endif
+}
+
+void
+PreviewPanel::loadDocumentPageAsync(int pageNum)
+{
+#ifdef NAVI_HAS_DJVU
+    if (m_isDjVu)
+    {
+        loadDjVuThumbnailAsync(m_path, pageNum);
+        return;
+    }
+#endif
+#ifdef NAVI_HAS_MUPDF
+    loadMuPDFThumbnailAsync(m_path, pageNum);
+#else
+    Q_UNUSED(pageNum);
 #endif
 }
 
@@ -227,8 +280,6 @@ PreviewPanel::showFileInfo()
     showEmptyWidget();
     const QString mimeTypeName = QMimeDatabase().mimeTypeForFile(m_path).name();
     QString text               = QString("File type: %1").arg(mimeTypeName);
-    if (m_docEncrypted && *m_docEncrypted)
-        text.prepend("Encrypted document (password required)\n");
     m_fileTypeLabel->setText(text);
 }
 
@@ -236,7 +287,12 @@ void
 PreviewPanel::setPath(const QString &path)
 {
     m_path = path;
-    m_docEncrypted.reset();
+    m_imagePath.clear();
+    m_fileContentsPath.clear();
+    m_docPath.clear();
+    m_currentPage = 0;
+    m_pageCount   = 0;
+    m_isDjVu      = false;
 
     if (m_path.isEmpty())
     {
@@ -260,6 +316,13 @@ PreviewPanel::setPath(const QString &path)
         loadVideoThumbnailAsync(m_path);
     }
 #endif
+#ifdef NAVI_HAS_DJVU
+    else if (mimeTypeName.startsWith("image/vnd.djvu"))
+    {
+        m_isDjVu = true;
+        loadDjVuThumbnailAsync(m_path);
+    }
+#endif
     else if (mimeTypeName.startsWith("image/"))
     {
         loadImageThumbnailAsync(m_path);
@@ -267,7 +330,7 @@ PreviewPanel::setPath(const QString &path)
 #ifdef NAVI_HAS_MUPDF
     else if (isMuPdfDocument(mimeTypeName))
     {
-        loadDocumentThumbnailAsync(m_path);
+        loadMuPDFThumbnailAsync(m_path);
     }
 #endif
     else
@@ -281,6 +344,15 @@ PreviewPanel::nextPage()
 {
     if (m_imageWidget->isVisible())
     {
+        if (m_pageCount > 0)
+        {
+            if (m_currentPage < m_pageCount - 1)
+                ++m_currentPage;
+            else
+                m_currentPage = 0;
+
+            loadDocumentPageAsync(m_currentPage);
+        }
     }
 }
 
@@ -289,5 +361,14 @@ PreviewPanel::prevPage()
 {
     if (m_imageWidget->isVisible())
     {
+        if (m_pageCount > 0)
+        {
+            if (m_currentPage > 0)
+                --m_currentPage;
+            else
+                m_currentPage = m_pageCount - 1;
+
+            loadDocumentPageAsync(m_currentPage);
+        }
     }
 }

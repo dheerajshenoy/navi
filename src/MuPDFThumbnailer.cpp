@@ -1,15 +1,19 @@
-#include "DocumentThumbnailer.hpp"
+#ifdef NAVI_HAS_MUPDF
+#include "MuPDFThumbnailer.hpp"
+#include "DocumentPage.hpp"
 
 #include <QDebug>
 #include <algorithm>
 #include <mupdf/fitz.h>
 
-QImage
-documentThumbnail(const QString &path, int targetSize, bool *encrypted)
+DocumentPage
+MuPDFThumbnail(const QString &path, int targetSize, int pageNum)
 {
     fz_context *ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
     if (!ctx)
         return {};
+
+    DocumentPage docpage;
 
     const QByteArray pathC = path.toLocal8Bit();
 
@@ -27,14 +31,16 @@ documentThumbnail(const QString &path, int targetSize, bool *encrypted)
 
         if (fz_needs_password(ctx, doc))
         {
-            if (encrypted)
-                *encrypted = true;
             fz_throw(ctx, FZ_ERROR_GENERIC, "document is encrypted");
         }
-        if (fz_count_pages(ctx, doc) < 1)
+
+        int n = fz_count_pages(ctx, doc);
+        if (n < 1)
             fz_throw(ctx, FZ_ERROR_GENERIC, "document has no pages");
 
-        page = fz_load_page(ctx, doc, 0);
+        docpage.pageCount = n;
+
+        page = fz_load_page(ctx, doc, pageNum);
 
         const fz_rect b = fz_bound_page(ctx, page);
         const float pw  = b.x1 - b.x0;
@@ -53,26 +59,21 @@ documentThumbnail(const QString &path, int targetSize, bool *encrypted)
     }
     fz_catch(ctx)
     {
-        // Since MuPDF 1.26 a caught error must be reported or ignored,
-        // otherwise it is flagged as "UNHANDLED EXCEPTION" later on.
-        // An encrypted document is an expected case, so don't warn for it.
-        if (!(encrypted && *encrypted))
-            qWarning() << "MuPDF:" << path << fz_caught_message(ctx);
         fz_ignore_error(ctx);
         pix = nullptr;
     }
 
-    QImage result;
     if (pix)
     {
-        // Wrap MuPDF's buffer, then deep-copy before freeing it
-        result = QImage(fz_pixmap_samples(ctx, pix), fz_pixmap_width(ctx, pix),
-                        fz_pixmap_height(ctx, pix),
-                        int(fz_pixmap_stride(ctx, pix)), QImage::Format_RGB888)
-                     .copy();
+        docpage.image
+            = QImage(fz_pixmap_samples(ctx, pix), fz_pixmap_width(ctx, pix),
+                     fz_pixmap_height(ctx, pix),
+                     int(fz_pixmap_stride(ctx, pix)), QImage::Format_RGB888)
+                  .copy();
         fz_drop_pixmap(ctx, pix);
     }
 
     fz_drop_context(ctx);
-    return result;
+    return docpage;
 }
+#endif // NAVI_HAS_MUPDF

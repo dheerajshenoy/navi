@@ -412,8 +412,7 @@ Navi::initConnections()
         m_tabWidget->setTabText(0,
                                 dirName.isEmpty() ? m_model->path() : dirName);
         // matches point at rows of the previous directory
-        m_searchMatchIndexes.clear();
-        m_searchCurrentIndex = -1;
+        clearSearchMatches();
     });
 
     connect(m_model, &Model::rowReady, this, [this](int row)
@@ -465,8 +464,7 @@ Navi::initConnections()
     // Esc: go back to where the search started
     connect(m_searchBar, &SearchBar::searchCancelled, this, [this]()
     {
-        m_searchMatchIndexes.clear();
-        m_searchCurrentIndex     = -1;
+        clearSearchMatches();
         const QModelIndex origin = m_model->index(m_searchOriginRow, 0);
         if (origin.isValid())
         {
@@ -575,6 +573,8 @@ Navi::initShortcuts()
         m_keys->bind("<A-" + QString::number(i) + ">", "goto_tab",
                      QString::number(i));
 
+    m_keys->bind("J", "preview_next_page");
+    m_keys->bind("K", "preview_prev_page");
     m_keys->bind("<C-w>", "close_tab");
     m_keys->bind("<C-a>", "mark_all");
     m_keys->bind("<Esc>", "clear_marks");
@@ -606,11 +606,19 @@ Navi::initShortcuts()
     m_keys->bind("D", "delete");
 }
 
+// Forget the current matches and hide the [n/total] counter
 void
-Navi::onSearchTextChanged(const QString &text)
+Navi::clearSearchMatches()
 {
     m_searchMatchIndexes.clear();
     m_searchCurrentIndex = -1;
+    m_statusBar->setSearchMatchCount(0, 0);
+}
+
+void
+Navi::onSearchTextChanged(const QString &text)
+{
+    clearSearchMatches();
 
     if (text.isEmpty())
         return;
@@ -671,7 +679,7 @@ Navi::jumpToMatch(int steps)
     const int n = m_searchMatchIndexes.size();
     if (n == 0)
     {
-        m_searchCurrentIndex = -1;
+        clearSearchMatches();
         return;
     }
 
@@ -781,8 +789,7 @@ Navi::toggleHidden()
     m_model->setShowHidden(!m_model->showHidden());
 
     // rows changed, so earlier search matches point at the wrong entries
-    m_searchMatchIndexes.clear();
-    m_searchCurrentIndex = -1;
+    clearSearchMatches();
 
     const int row = name.isEmpty() ? -1 : m_model->rowOf(name);
     gotoRow(row < 0 ? 0 : row);
@@ -797,9 +804,8 @@ Navi::refreshStatusBar()
 void
 Navi::onSearchRequested(bool backward)
 {
-    m_searchBackward     = backward;
-    m_searchCurrentIndex = -1;
-    m_searchMatchIndexes.clear();
+    m_searchBackward = backward;
+    clearSearchMatches();
     m_searchOriginRow
         = m_view->currentIndex().isValid() ? m_view->currentIndex().row() : 0;
     m_searchBar->show();
@@ -1034,9 +1040,7 @@ Navi::initCommandMap()
     m_commandMap["clear_search"] = [this](int count, const QString &)
     {
         (void)count;
-        m_searchMatchIndexes.clear();
-        m_searchCurrentIndex = -1;
-        m_statusBar->setSearchMatchCount(0, 0);
+        clearSearchMatches();
     };
 
     m_commandMap["centerscreen"] = [this](int count, const QString &)

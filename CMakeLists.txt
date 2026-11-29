@@ -12,14 +12,18 @@ set(CMAKE_AUTOUIC ON)
 option(NAVI_ENABLE_MUPDF "Document thumbnails via MuPDF" ON)
 option(NAVI_ENABLE_FFMPEG "Video thumbnails via FFmpeg" ON)
 option(NAVI_ENABLE_IMAGEMAGICK "Image thumbnails via ImageMagick" ON)
+option(NAVI_ENABLE_DJVU "DjVu document thumbnails via DjVuLibre" ON)
 
 include(GNUInstallDirs)
 
 find_package(PkgConfig REQUIRED)
 find_package(Qt6 COMPONENTS Core Gui Widgets REQUIRED)
 
+if (NAVI_ENABLE_DJVU)
+    pkg_check_modules(DJVU IMPORTED_TARGET ddjvuapi)
+endif()
+
 if(NAVI_ENABLE_FFMPEG)
-    find_package(PkgConfig REQUIRED)
     pkg_check_modules(FFMPEG IMPORTED_TARGET
         libavformat libavcodec libswscale libavutil)
 endif()
@@ -30,7 +34,6 @@ if (NAVI_ENABLE_IMAGEMAGICK)
 endif()
 
 if (NAVI_ENABLE_MUPDF)
-    find_package(PkgConfig REQUIRED)
     pkg_check_modules(MUPDF IMPORTED_TARGET mupdf)
 endif()
 
@@ -49,7 +52,6 @@ add_executable(${PROJECT_NAME}
     src/TabWidget.cpp
     src/MarkList.cpp
     src/CommandBar.cpp
-    src/VideoThumbnailer.cpp
 
     include/TableView.hpp
     include/Model.hpp
@@ -98,9 +100,16 @@ endif()
 
 if (MUPDF_FOUND)
     message(STATUS "MuPDF found: document thumbnails enabled")
-    target_sources(navi PRIVATE src/DocumentThumbnailer.cpp)
+    target_sources(navi PRIVATE src/MuPDFThumbnailer.cpp)
     target_link_libraries(navi PRIVATE PkgConfig::MUPDF)
     target_compile_definitions(navi PRIVATE NAVI_HAS_MUPDF)
+endif()
+
+if (DJVU_FOUND)
+    message(STATUS "DjVuLibre found: DjVu document thumbnails enabled")
+    target_sources(navi PRIVATE src/DjVuThumbnailer.cpp)
+    target_link_libraries(navi PRIVATE PkgConfig::DJVU)
+    target_compile_definitions(navi PRIVATE NAVI_HAS_DJVU)
 endif()
 
 install(TARGETS ${PROJECT_NAME}

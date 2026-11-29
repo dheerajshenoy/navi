@@ -57,6 +57,7 @@ protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
 
 private:
+    void clearSearchMatches();
     void jumpToMatch(int steps); // steps > 0: forward, < 0: backward
     void initUI();
     void initConnections();

@@ -2,9 +2,9 @@
 
 ## High Priority
 
-- [ ] Previews
+- Previews
     - [x] PDF
-    - [x] MuPDF documents (EPUB, CBZ, XPS, FB2, MOBI, DOCX/XLSX/PPTX)
+    - [x] MuPDF documents (EPUB, CBZ, XPS, FB2, MOBI, DOCX/XLSX/PPTX, TIFF, SVG)
     - [x] DjVu
     - [x] Video Thumbnails
 - [ ] Operations

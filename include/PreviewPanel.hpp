@@ -1,10 +1,10 @@
 #pragma once
 
+#include "DocumentPage.hpp"
+
 #include <QFutureWatcher>
 #include <QImage>
 #include <QStackedWidget>
-#include <atomic>
-#include <memory>
 
 class ImageWidget;
 class QTextEdit;
@@ -26,18 +26,24 @@ private:
     void initConnections();
     void loadImageThumbnailAsync(const QString &path);
     void loadVideoThumbnailAsync(const QString &path);
-    void loadDocumentThumbnailAsync(const QString &path);
+    void loadMuPDFThumbnailAsync(const QString &path, int pageNum = 0);
+    void loadDjVuThumbnailAsync(const QString &path, int pageNum = 0);
+    void loadDocumentPageAsync(int pageNum);
     void loadFileContentsAsync(const QString &path);
 
     QString m_path;
-    std::shared_ptr<std::atomic<bool>> m_docEncrypted; // current doc load
     QString m_imagePath;        // path the in-flight image load is for
     QString m_fileContentsPath; // path the in-flight file contents load is for
-    QFutureWatcher<QImage> *m_imageWatcher         = nullptr;
+    QString m_docPath;          // path the in-flight document load is for
+    QFutureWatcher<QImage> *m_imageWatcher = nullptr;
+    QFutureWatcher<DocumentPage> *m_docWatcher = nullptr;
     QFutureWatcher<QString> *m_fileContentsWatcher = nullptr;
 
     QLabel *m_fileTypeLabel    = nullptr;
     QWidget *m_emptyWidget     = nullptr;
     QTextEdit *m_textEdit      = nullptr;
     ImageWidget *m_imageWidget = nullptr;
+    int m_currentPage = 0;
+    int m_pageCount   = 0;
+    bool m_isDjVu     = false; // current document is DjVu (else MuPDF)
 };
