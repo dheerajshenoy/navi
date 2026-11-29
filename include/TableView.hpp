@@ -11,7 +11,6 @@ public:
 
     void highlightNext();
     void highlightPrev();
-
     void pageDown();
     void pageUp();
 

@@ -405,3 +405,35 @@ Model::removeMark(const QString &path)
     if (row >= 0)
         emitMarkChanged(row);
 }
+
+void
+Model::markAll()
+{
+    for (int row = 0; row < m_entries.size(); ++row)
+    {
+        const QString &name = m_entries[row].name;
+        if (!m_markedHere.contains(name))
+        {
+            m_markedHere.insert(name);
+            m_marks.insert(markKey(name));
+            emit markAdded(markKey(name));
+            emitMarkChanged(row);
+        }
+    }
+}
+
+void
+Model::clearMarks()
+{
+    for (int row = 0; row < m_entries.size(); ++row)
+    {
+        const QString &name = m_entries[row].name;
+        if (m_markedHere.contains(name))
+        {
+            m_markedHere.remove(name);
+            m_marks.remove(markKey(name));
+            emit markRemoved(markKey(name));
+            emitMarkChanged(row);
+        }
+    }
+}

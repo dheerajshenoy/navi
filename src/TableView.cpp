@@ -52,15 +52,13 @@ TableView::scrollHalfPage(int direction)
     const int cur  = currentIndex().isValid() ? currentIndex().row() : 0;
     const int next = qBound(0, cur + direction * half, rows - 1);
 
-    setCurrentIndex(model()->index(next, currentIndex().isValid()
-                                             ? currentIndex().column()
-                                             : 0));
+    setCurrentIndex(model()->index(
+        next, currentIndex().isValid() ? currentIndex().column() : 0));
 
     // setCurrentIndex only scrolls enough to make the row visible; shift the
     // view by the same amount as the cursor afterwards
-    QScrollBar *bar  = verticalScrollBar();
-    const int step   = verticalScrollMode() == ScrollPerItem ? half
-                                                             : half * rowH;
+    QScrollBar *bar = verticalScrollBar();
+    const int step = verticalScrollMode() == ScrollPerItem ? half : half * rowH;
     bar->setValue(bar->value() + direction * step);
 }
 

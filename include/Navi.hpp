@@ -30,6 +30,16 @@ public:
         Move,
     };
 
+    bool visualSelectionMode() const
+    {
+        return m_visualSelectionMode;
+    }
+
+    void setVisualSelectionMode(bool enabled)
+    {
+        m_visualSelectionMode = enabled;
+    }
+
     void setPath(const QString &path)
     {
         m_model->setPath(path);
@@ -100,4 +110,6 @@ private:
     Operation m_pendingOp = Operation::None;
 
     Config m_config;
+
+    bool m_visualSelectionMode = false;
 };

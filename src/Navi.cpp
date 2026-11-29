@@ -443,6 +443,9 @@ Navi::initShortcuts()
             it->second(count);
     });
 
+    m_keys->bind("<C-a>", "mark_all");
+    m_keys->bind("<Esc>", "clear_marks");
+    m_keys->bind("v", "visual_selection_mode");
     m_keys->bind("<C-d>", "page_down");
     m_keys->bind("<C-u>", "page_up");
     m_keys->bind("zz", "centerscreen");
@@ -630,6 +633,9 @@ Navi::handleCurrentIndexChanged(const QModelIndex &current,
         + m_model->data(current, Model::NameRole).toString());
 
     m_statusBar->setEntry(m_model->entry(current));
+
+    if (m_visualSelectionMode)
+        m_model->toggleMark(current);
 }
 
 void
@@ -859,6 +865,32 @@ Navi::moveOperation()
 void
 Navi::initCommandMap()
 {
+    m_commandMap["visual_selection_mode"] = [this](int count)
+    {
+        (void)count;
+        m_visualSelectionMode = !m_visualSelectionMode;
+    };
+
+    m_commandMap["mark_all"] = [this](int count)
+    {
+        (void)count;
+        m_model->markAll();
+    };
+
+    m_commandMap["clear_marks"] = [this](int count)
+    {
+        (void)count;
+        m_model->clearMarks();
+    };
+
+    m_commandMap["clear_search"] = [this](int count)
+    {
+        (void)count;
+        m_searchMatchIndexes.clear();
+        m_searchCurrentIndex = -1;
+        m_statusBar->setSearchMatchCount(0, 0);
+    };
+
     m_commandMap["centerscreen"] = [this](int count)
     {
         (void)count;

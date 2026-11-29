@@ -65,6 +65,8 @@ public:
         return list;
     }
 
+    void markAll();
+
     int markCount() const
     {
         return m_marks.size();
@@ -75,11 +77,7 @@ public:
         return m_markedHere.size();
     }
 
-    void clearMarks()
-    {
-        m_marks.clear();
-        m_markedHere.clear();
-    }
+    void clearMarks();
 
     void removeMark(const QString &path);
 
