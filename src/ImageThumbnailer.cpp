@@ -2,7 +2,6 @@
 
 #include <Magick++.h>
 #include <QDebug>
-#include <QFile>
 
 QImage
 imageThumbnail(const QString &path, int targetSize)
@@ -20,7 +19,7 @@ imageThumbnail(const QString &path, int targetSize)
                                  + std::to_string(targetSize * 2);
         img.defineValue("jpeg", "size", hint);
 
-        img.read(std::string(QFile::encodeName(path).constData()));
+        img.read(std::string(path.toLocal8Bit().constData()));
 
         img.autoOrient();
 

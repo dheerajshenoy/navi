@@ -9,8 +9,11 @@
 #endif
 
 #include "ImageWidget.hpp"
+#include "UniqueFd.hpp"
 
-#include <QFile>
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
 #ifdef NAVI_HAS_IMAGEMAGICK
     #include "ImageThumbnailer.hpp"
 #else
@@ -201,17 +204,28 @@ PreviewPanel::setPath(const QString &path)
 
     if (mimeTypeName.startsWith("text/"))
     {
-        QFile file(m_path);
-        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        UniqueFd fd{::open(m_path.toLocal8Bit().constData(),
+                           O_RDONLY | O_CLOEXEC)};
+        if (!fd)
         {
             showFileInfo();
             return;
         }
 
-        m_textEdit->setPlainText(QString::fromUtf8(
-            file.read(64 * 1024)));
+        QByteArray buf(64 * 1024, Qt::Uninitialized);
+        ssize_t n;
+        do
+            n = ::read(fd.get(), buf.data(), size_t(buf.size()));
+        while (n < 0 && errno == EINTR);
+        if (n < 0)
+        {
+            showFileInfo();
+            return;
+        }
+        buf.truncate(int(n));
+
+        m_textEdit->setPlainText(QString::fromUtf8(buf));
         setCurrentWidget(m_textEdit);
-        file.close();
     }
 #ifdef NAVI_HAS_FFMPEG
     else if (mimeTypeName.startsWith("video/"))

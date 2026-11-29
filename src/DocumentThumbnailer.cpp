@@ -1,7 +1,6 @@
 #include "DocumentThumbnailer.hpp"
 
 #include <QDebug>
-#include <QFile>
 #include <algorithm>
 #include <mupdf/fitz.h>
 
@@ -12,7 +11,7 @@ documentThumbnail(const QString &path, int targetSize, bool *encrypted)
     if (!ctx)
         return {};
 
-    const QByteArray pathC = QFile::encodeName(path);
+    const QByteArray pathC = path.toLocal8Bit();
 
     fz_document *doc = nullptr;
     fz_page *page    = nullptr;

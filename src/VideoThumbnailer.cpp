@@ -6,7 +6,6 @@ extern "C"
 #include <libavformat/avformat.h>
 #include <libswscale/swscale.h>
 }
-#include <QFile>
 #include <QImage>
 #include <memory>
 
@@ -54,7 +53,7 @@ videoThumbnail(const QString &path, int targetWidth)
 {
 #ifdef NAVI_HAS_FFMPEG
     AVFormatContext *raw = nullptr;
-    if (avformat_open_input(&raw, QFile::encodeName(path).constData(), nullptr,
+    if (avformat_open_input(&raw, path.toLocal8Bit().constData(), nullptr,
                             nullptr)
         < 0)
         return {};

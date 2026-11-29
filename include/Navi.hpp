@@ -50,7 +50,8 @@ public:
     void open();
     void paste();
     void trash();
-    void _delete();
+    void permanentDelete();
+    void rename();
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;

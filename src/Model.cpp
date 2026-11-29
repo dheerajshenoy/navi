@@ -4,6 +4,7 @@ extern "C"
 {
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 }
 
 #include <QtConcurrent/QtConcurrent>
@@ -184,12 +185,12 @@ Model::asyncLoadEntries(const QString &path)
 void
 Model::gotoParent(const QModelIndex &index)
 {
-    QDir dir(m_path);
-    const QString leaving = dir.dirName();
-    if (!dir.cdUp())
+    if (m_path.isEmpty() || m_path == "/")
         return;
 
-    setPath(dir.absolutePath(), leaving);
+    const int slash       = m_path.lastIndexOf('/');
+    const QString leaving = m_path.mid(slash + 1);
+    setPath(slash <= 0 ? QStringLiteral("/") : m_path.left(slash), leaving);
 }
 
 void
@@ -206,12 +207,11 @@ Model::gotoChild(const QModelIndex &index)
     if (entry.type != DT_DIR)
         return;
 
-    QDir dir(m_path);
-    if (!dir.cd(entry.name))
+    const QString child = markKey(entry.name);
+    if (::access(child.toLocal8Bit().constData(), R_OK | X_OK) != 0)
         return;
 
-    setPath(dir.absolutePath());
-    return;
+    setPath(child);
 }
 
 // Call between beginResetModel() and endResetModel().
