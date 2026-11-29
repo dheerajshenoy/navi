@@ -24,7 +24,7 @@ public:
 
     enum class Operation
     {
-        None,
+        None = 0,
         Copy,
         Move,
     };
@@ -44,7 +44,6 @@ public:
     void searchMatchNext(int count = 1);
     void searchMatchPrev(int count = 1);
     void open();
-    void copy();
     void paste();
     void trash();
     void _delete();
@@ -71,6 +70,8 @@ private:
     void parseArgs(const argparse::ArgumentParser &parser);
     void initCommandMap();
     void onTabCloseRequested(int index);
+    void copyOperation();
+    void moveOperation();
 
 private:
     TableView *m_view            = nullptr;

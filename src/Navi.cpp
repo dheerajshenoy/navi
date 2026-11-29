@@ -16,6 +16,7 @@
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QSplitter>
@@ -114,6 +115,39 @@ copyOneFile(const QString &srcPath, const QString &dstPath,
     }
     return ok;
 }
+
+bool
+moveOneFile(const QString &srcPath, const QString &dstPath,
+            const std::function<void(off_t, off_t)> &onProgress, QString &error)
+{
+    const QByteArray srcC = QFile::encodeName(srcPath);
+    const QByteArray dstC = QFile::encodeName(dstPath);
+
+    // 1. Fast path: same filesystem → atomic rename, never overwrites
+    if (::renameat2(AT_FDCWD, srcC.constData(), AT_FDCWD, dstC.constData(),
+                    RENAME_NOREPLACE)
+        == 0)
+        return true;
+
+    if (errno != EXDEV)
+    {
+        error = errnoString(errno); // EEXIST → ask overwrite/skip/rename
+        return false;
+    }
+
+    // 2. Different filesystem → copy, then remove the source
+    if (!copyOneFile(srcPath, dstPath, onProgress, error))
+        return false; // source untouched
+
+    if (::unlink(srcC.constData()) < 0)
+    {
+        error = QStringLiteral("copied, but could not remove source: %1")
+                    .arg(errnoString(errno));
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 Navi::Navi(const argparse::ArgumentParser &parser, QWidget *parent)
@@ -658,12 +692,6 @@ Navi::runShell(const QString &command)
 }
 
 void
-Navi::copy()
-{
-    m_pendingOp = Operation::Copy;
-}
-
-void
 Navi::paste()
 {
     const Operation op = std::exchange(m_pendingOp, Operation::None);
@@ -671,35 +699,72 @@ Navi::paste()
     switch (op)
     {
         case Operation::Copy:
-        {
-            const auto markedFiles = m_model->marks();
-            if (markedFiles.isEmpty())
-                return;
-
-            const QDir dstDir(m_model->path());
-            QStringList failures;
-
-            for (const QString &srcPath : markedFiles)
-            {
-                const QString name    = QFileInfo(srcPath).fileName();
-                const QString dstPath = dstDir.filePath(name);
-
-                QString error;
-                if (!copyOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
-                    failures << QStringLiteral("%1: %2").arg(name, error);
-            }
-
-            // m_model->clearMarks();  // if your model has this
-            reloadKeepCursor();
-
-            if (!failures.isEmpty())
-                qWarning().noquote()
-                    << "Copy failed for:\n  " << failures.join("\n  ");
+            copyOperation();
             break;
-        }
+
+        case Operation::Move:
+            moveOperation();
+
         default:
             break;
     }
+}
+
+void
+Navi::copyOperation()
+{
+    const auto markedFiles = m_model->marks();
+    if (markedFiles.isEmpty())
+        return;
+
+    const QDir dstDir(m_model->path());
+    QStringList failures;
+
+    for (const QString &srcPath : markedFiles)
+    {
+        const QString name    = QFileInfo(srcPath).fileName();
+        const QString dstPath = dstDir.filePath(name);
+
+        QString error;
+        if (!copyOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
+            failures << QStringLiteral("%1: %2").arg(name, error);
+    }
+
+    reloadKeepCursor();
+
+    if (!failures.isEmpty())
+        qWarning().noquote() << "Copy failed for:\n  " << failures.join("\n  ");
+
+    m_model->clearMarks();
+}
+
+void
+Navi::moveOperation()
+{
+    const auto markedFiles = m_model->marks();
+    if (markedFiles.isEmpty())
+        return;
+
+    const QDir dstDir(m_model->path());
+    QStringList failures;
+
+    for (const QString &srcPath : markedFiles)
+    {
+        const QString name    = QFileInfo(srcPath).fileName();
+        const QString dstPath = dstDir.filePath(name);
+
+        QString error;
+        if (!moveOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
+            failures << QStringLiteral("%1: %2").arg(name, error);
+    }
+
+    m_model->clearMarks();
+    reloadKeepCursor();
+
+    if (!failures.isEmpty())
+        qWarning().noquote() << "Copy failed for:\n  " << failures.join("\n  ");
+
+    m_model->clearMarks();
 }
 
 void
@@ -709,6 +774,7 @@ Navi::initCommandMap()
     {
         (void)count;
         m_model->toggleMark(m_view->currentIndex());
+        highlightNext();
     };
 
     m_commandMap["goto_parent"] = [this](int count)
@@ -820,10 +886,16 @@ Navi::initCommandMap()
         m_markList->show(); // hidden when its tab was closed
     };
 
+    m_commandMap["move"] = [this](int count)
+    {
+        (void)count;
+        m_pendingOp = Operation::Move;
+    };
+
     m_commandMap["copy"] = [this](int count)
     {
         (void)count;
-        copy();
+        m_pendingOp = Operation::Copy;
     };
 
     m_commandMap["paste"] = [this](int count)
@@ -906,6 +978,37 @@ Navi::onTabCloseRequested(int index)
 void
 Navi::trash()
 {
+    auto markedFiles = m_model->marks();
+    if (markedFiles.isEmpty())
+        markedFiles << m_model->path()
+                           + m_model
+                                 ->data(m_view->currentIndex(),
+                                        Model::Roles::NameRole)
+                                 .toString();
+
+    qDebug() << "Marked files to trash:" << markedFiles;
+
+    QMessageBox::StandardButton reply = QMessageBox::question(
+        this, "Confirm Trash",
+        QString("Are you sure you want to move %1 file(s) to trash?")
+            .arg(markedFiles.size()),
+        QMessageBox::Yes | QMessageBox::No);
+
+    if (reply == QMessageBox::Yes)
+    {
+        QDir dstDir = QDir::homePath() + "/.local/share/Trash/files";
+        QStringList failures;
+        for (const QString &srcPath : markedFiles)
+        {
+            const QString name    = QFileInfo(srcPath).fileName();
+            const QString dstPath = dstDir.filePath(name);
+            QString error;
+            if (!moveOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
+                failures << QStringLiteral("%1: %2").arg(name, error);
+        }
+        m_model->clearMarks();
+        reloadKeepCursor();
+    }
 }
 
 void

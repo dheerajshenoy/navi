@@ -71,6 +71,12 @@ public:
         return m_markedHere.size();
     }
 
+    void clearMarks()
+    {
+        m_marks.clear();
+        m_markedHere.clear();
+    }
+
     void removeMark(const QString &path);
 
 signals:
