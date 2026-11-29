@@ -30,6 +30,21 @@ main(int argc, char **argv)
     }
 
     QApplication app(argc, argv);
+
+    // "hicolor" is only Qt's last-resort theme and has no MIME/folder icons,
+    // so treat it like "no theme" and pick the first installed one that has
+    // a folder icon.
+    if (QIcon::themeName().isEmpty() || QIcon::themeName() == "hicolor")
+    {
+        for (const char *name :
+             {"Papirus-Dark", "Papirus", "breeze", "Adwaita"})
+        {
+            QIcon::setThemeName(name);
+            if (QIcon::hasThemeIcon("folder"))
+                break;
+        }
+    }
+
     Navi navi(parser);
     app.exec();
 }

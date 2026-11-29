@@ -1,10 +1,10 @@
 #include "Model.hpp"
 
 #include "DirList.hpp"
-
 #include "UniqueFd.hpp"
 
 #include <QFileSystemWatcher>
+#include <QIcon>
 #include <QTimer>
 
 extern "C"
@@ -117,6 +117,9 @@ Model::data(const QModelIndex &index, int role) const
                            && m_markedHere.contains(entry.name)
                        ? QVariant(m_markColor)
                        : QVariant();
+
+        case Qt::DecorationRole:
+            return iconFor(entry);
 
         default:
             return QVariant();
@@ -469,4 +472,28 @@ void
 Model::reload()
 {
     asyncLoadEntries(m_path);
+}
+
+QIcon
+Model::iconFor(const Entry &e) const
+{
+    if (e.type == DT_DIR)
+        return cachedIcon("dir", "inode-directory", "folder");
+
+    static QMimeDatabase db;
+    const QMimeType mt
+        = db.mimeTypeForFile(e.name, QMimeDatabase::MatchExtension);
+
+    return cachedIcon(mt.name(), mt.iconName(), mt.genericIconName());
+}
+
+const QIcon &
+Model::cachedIcon(const QString &key, const QString &name,
+                  const QString &fallback) const
+{
+    auto it = m_iconCache.find(key);
+    if (it == m_iconCache.end())
+        it = m_iconCache.insert(
+            key, QIcon::fromTheme(name, QIcon::fromTheme(fallback)));
+    return *it;
 }

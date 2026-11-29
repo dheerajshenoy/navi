@@ -116,6 +116,9 @@ signals:
     void markRemoved(const QString &path);
 
 private:
+    QIcon iconFor(const Entry &e) const;
+    const QIcon &cachedIcon(const QString &key, const QString &name,
+                            const QString &fallback = {}) const;
     void asyncLoadEntries(const QString &path);
     void asyncLoadMetadata();
     void onMetadataLoaded();
@@ -142,4 +145,6 @@ private:
     QColor m_markColor              = QColor(0, 255, 0, 64);
     QFileSystemWatcher *m_fsWatcher = nullptr;
     QTimer *m_reloadTimer           = nullptr;
+
+    mutable QHash<QString, QIcon> m_iconCache; // keyed by mime name or "dir"
 };
