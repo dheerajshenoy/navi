@@ -474,7 +474,4 @@ Model::addMarkRegex(const QString &regexpattern)
             emitMarkChanged(row);
         }
     }
-
-    qDebug() << "Marked entries matching regex:" << regexpattern
-             << "total marks:" << m_marks.size();
 }

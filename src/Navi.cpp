@@ -1236,7 +1236,6 @@ Navi::initCommandMap()
     m_commandMap["mark"] = [this](int count, const QString &pattern)
     {
         (void)count;
-        qDebug() << "mark regex:" << pattern;
         model()->addMarkRegex(pattern);
         highlightNext();
     };
