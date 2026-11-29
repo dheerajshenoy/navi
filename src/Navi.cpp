@@ -427,13 +427,22 @@ Navi::addView(const QString &path)
         clearSearchMatches();
     });
 
-    connect(model, &Model::rowReady, this, [model, tv](int row)
+    connect(model, &Model::rowReady, this, [this, view, model, tv](int row)
     {
         QModelIndex idx = model->index(row, 0);
         if (!idx.isValid()) // not found (e.g. hidden) or nothing pending
             idx = model->index(0, 0);
         if (!idx.isValid())
+        {
+            // Empty listing: no current index means no currentChanged signal,
+            // so the preview and status bar would keep showing the old file
+            if (view == currentView())
+            {
+                m_previewPanel->showEmptyWidget();
+                m_statusBar->setEntry(nullptr);
+            }
             return;
+        }
         tv->setCurrentIndex(idx);
         tv->scrollTo(idx, QAbstractItemView::PositionAtCenter);
     });

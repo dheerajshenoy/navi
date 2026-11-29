@@ -2,11 +2,13 @@
 
 #include "UniqueFd.hpp"
 
-#include <fcntl.h>
+#include <QFileSystemWatcher>
+#include <QTimer>
 
 extern "C"
 {
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 }
@@ -23,6 +25,15 @@ Model::Model(const Config &config, QObject *parent)
             this, &Model::onEntriesLoaded);
     connect(m_metadataWatcher, &QFutureWatcher<std::vector<Meta>>::finished,
             this, &Model::onMetadataLoaded);
+
+    m_fsWatcher   = new QFileSystemWatcher(this);
+    m_reloadTimer = new QTimer(this);
+    m_reloadTimer->setSingleShot(true);
+    m_reloadTimer->setInterval(150);
+
+    connect(m_fsWatcher, &QFileSystemWatcher::directoryChanged, m_reloadTimer,
+            qOverload<>(&QTimer::start));
+    connect(m_reloadTimer, &QTimer::timeout, this, &Model::reload);
 }
 
 Model::~Model()
@@ -150,6 +161,9 @@ Model::setPath(const QString &path, const QString &select)
 
     m_pendingSelect = select;
     asyncLoadEntries(m_path);
+    if (!m_fsWatcher->directories().isEmpty())
+        m_fsWatcher->removePaths(m_fsWatcher->directories());
+    m_fsWatcher->addPath(m_path);
 }
 
 void
@@ -474,4 +488,10 @@ Model::addMarkRegex(const QString &regexpattern)
             emitMarkChanged(row);
         }
     }
+}
+
+void
+Model::reload()
+{
+    asyncLoadEntries(m_path);
 }

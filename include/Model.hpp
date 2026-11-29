@@ -5,6 +5,9 @@
 #include "Meta.hpp"
 #include "Operation.hpp"
 
+class QFileSystemWatcher;
+class QTimer;
+
 #include <QAbstractItemModel>
 #include <QColor>
 #include <QDir>
@@ -97,6 +100,7 @@ public:
     void clearMarks();
     void removeMark(const QString &path);
     void setMarkOperation(Operation op);
+    void reload();
 
 signals:
     void dirLoaded();
@@ -127,6 +131,8 @@ private:
     QSet<QString> m_marks;      // absolute paths, kept across directories
     QSet<QString> m_markedHere; // plain names marked in m_path (for data())
     const Config &m_config;
-    Operation m_markOp = Operation::None;
-    QColor m_markColor = QColor(0, 255, 0, 64); // semi-transparent green
+    Operation m_markOp              = Operation::None;
+    QColor m_markColor              = QColor(0, 255, 0, 64);
+    QFileSystemWatcher *m_fsWatcher = nullptr;
+    QTimer *m_reloadTimer           = nullptr;
 };
