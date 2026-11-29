@@ -304,8 +304,6 @@ PreviewPanel::setPath(const QString &path)
     const QMimeType mimeType   = mimeDatabase.mimeTypeForFile(m_path);
     const QString mimeTypeName = mimeType.name();
 
-    qDebug() << "PreviewPanel::setPath" << m_path << mimeTypeName;
-
     if (mimeTypeName.startsWith("text/"))
     {
         loadFileContentsAsync(m_path);

@@ -71,6 +71,7 @@ public:
                    : QString();
     }
 
+    void addMarkRegex(const QString &pattern);
     void toggleMark(const QModelIndex &index);
     void toggleMarkReverse();
 

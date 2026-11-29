@@ -456,3 +456,25 @@ Model::setMarkOperation(Operation op)
     for (int row = 0; row < m_entries.size(); ++row)
         emitMarkChanged(row);
 }
+
+// Regex pattern matching
+void
+Model::addMarkRegex(const QString &regexpattern)
+{
+    QRegularExpression re(regexpattern);
+    if (!re.isValid())
+        return;
+
+    for (int row = 0; row < m_entries.size(); ++row)
+    {
+        const QString &name = m_entries[row].name;
+        if (re.match(name).hasMatch() && !m_markedHere.contains(name))
+        {
+            setMarked(row, true);
+            emitMarkChanged(row);
+        }
+    }
+
+    qDebug() << "Marked entries matching regex:" << regexpattern
+             << "total marks:" << m_marks.size();
+}

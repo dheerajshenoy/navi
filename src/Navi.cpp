@@ -14,6 +14,7 @@
 #include "View.hpp"
 
 #include <QApplication>
+#include <QRegularExpression>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -25,6 +26,7 @@
 #include <QProcessEnvironment>
 #include <QSplitter>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <dirent.h>
@@ -385,7 +387,13 @@ Navi::initUI()
     widget->setLayout(layout);
     setCentralWidget(widget);
 
+    // Keys go to the file list, not the tab bar
+    m_tabWidget->tabBar()->setFocusPolicy(Qt::NoFocus);
+
     addView(m_initialPath.isEmpty() ? QDir::homePath() : m_initialPath);
+
+    // The window is not shown yet: focus the list once the event loop runs
+    QTimer::singleShot(0, this, &Navi::focusView);
 }
 
 // Create a tab with its own Model + TableView and wire it to the shared UI.
@@ -435,8 +443,8 @@ Navi::addView(const QString &path)
             refreshStatusBar();
     });
 
-    auto onCurrent = [this, view](const QModelIndex &cur,
-                                  const QModelIndex &prev)
+    auto onCurrent
+        = [this, view](const QModelIndex &cur, const QModelIndex &prev)
     {
         if (view == currentView())
             handleCurrentIndexChanged(cur, prev);
@@ -578,9 +586,14 @@ Navi::initConnections()
 
         // find(), not operator[]: an unknown name must not insert an empty
         // std::function that then throws when called
-        auto it = m_commandMap.find(text);
+        // "name args...": the first word is the command, the rest its argument
+        const qsizetype space = text.indexOf(QRegularExpression("\\s"));
+        const QString name    = space < 0 ? text : text.left(space);
+        const QString args    = space < 0 ? QString() : text.mid(space).trimmed();
+
+        auto it = m_commandMap.find(name);
         if (it != m_commandMap.end())
-            it->second(0, QString()); // 0 = no count
+            it->second(0, args); // 0 = no count
     });
 
     // Esc: close the bar and give the keyboard back to the file list
@@ -861,7 +874,9 @@ void
 Navi::toggleHidden()
 {
     const QString name
-        = model()->data(tableView()->currentIndex(), Model::NameRole).toString();
+        = model()
+              ->data(tableView()->currentIndex(), Model::NameRole)
+              .toString();
 
     model()->setShowHidden(!model()->showHidden());
 
@@ -883,8 +898,9 @@ Navi::onSearchRequested(bool backward)
 {
     m_searchBackward = backward;
     clearSearchMatches();
-    m_searchOriginRow
-        = tableView()->currentIndex().isValid() ? tableView()->currentIndex().row() : 0;
+    m_searchOriginRow = tableView()->currentIndex().isValid()
+                            ? tableView()->currentIndex().row()
+                            : 0;
     m_searchBar->show();
     QLineEdit *lineEdit = m_searchBar->findChild<QLineEdit *>();
     lineEdit->setFocus();
@@ -908,7 +924,9 @@ void
 Navi::reloadKeepCursor()
 {
     const QString name
-        = model()->data(tableView()->currentIndex(), Model::NameRole).toString();
+        = model()
+              ->data(tableView()->currentIndex(), Model::NameRole)
+              .toString();
     model()->setPath(model()->path(), name);
 }
 
@@ -935,7 +953,9 @@ Navi::runShell(const QString &command)
     env.insert("NAVI_DIR", dir);
     env.insert("NAVI_MARKS", model()->marks().join('\n'));
     const QString current
-        = model()->data(tableView()->currentIndex(), Model::NameRole).toString();
+        = model()
+              ->data(tableView()->currentIndex(), Model::NameRole)
+              .toString();
     if (!current.isEmpty())
         env.insert("NAVI_FILE", QDir(dir).filePath(current));
 
@@ -1146,7 +1166,7 @@ Navi::initCommandMap()
     {
         (void)count;
         tableView()->scrollTo(tableView()->currentIndex(),
-                         QAbstractItemView::PositionAtCenter);
+                              QAbstractItemView::PositionAtCenter);
     };
 
     m_commandMap["page_down"] = [this](int count, const QString &)
@@ -1171,6 +1191,14 @@ Navi::initCommandMap()
     {
         (void)count;
         m_previewPanel->prevPage();
+    };
+
+    m_commandMap["mark"] = [this](int count, const QString &pattern)
+    {
+        (void)count;
+        qDebug() << "mark regex:" << pattern;
+        model()->addMarkRegex(pattern);
+        highlightNext();
     };
 
     m_commandMap["toggle_mark"] = [this](int count, const QString &)
@@ -1405,7 +1433,7 @@ Navi::onTabCloseRequested(int index)
     if (widget == m_activeView)
     {
         const auto remaining = views();
-        m_activeView         = remaining.isEmpty() ? nullptr : remaining.first();
+        m_activeView = remaining.isEmpty() ? nullptr : remaining.first();
     }
 
     // The mark list is a member that is shown again later: keep it alive
@@ -1534,7 +1562,8 @@ Navi::rename()
 void
 Navi::showFileProperties()
 {
-    PropertiesDialog dialog(model()->fullPath(tableView()->currentIndex()), this);
+    PropertiesDialog dialog(model()->fullPath(tableView()->currentIndex()),
+                            this);
     dialog.exec();
 }
 

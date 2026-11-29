@@ -36,7 +36,9 @@
     - [ ] Compress to / extract from archives (zip, tar.*, 7z, rar)
     - [ ] Browse inside archives as folders
 - Navigation
-    - [ ] Open new tab / duplicate tab / reopen closed tab, reorder tabs
+    - [x] Open new tab
+    - [ ] Duplicate tab
+    - [x] reorder tabs
     - [ ] Back / forward history per tab
     - [ ] Bookmarks (add, remove, jump) and quick marks
     - [ ] Frequent directory jumping (zoxide-style)
