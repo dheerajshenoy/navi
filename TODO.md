@@ -7,7 +7,7 @@
     - [x] MuPDF documents (EPUB, CBZ, XPS, FB2, MOBI, DOCX/XLSX/PPTX, TIFF, SVG)
     - [x] DjVu
     - [x] Video Thumbnails
-- [ ] Operations
+- Operations
     - [x] Mark
     - [x] Copy
     - [x] Paste
@@ -24,6 +24,51 @@
     - [x] Search Match Index
     - [x] File Type
     - [x] File Modification date
+
+## Essential Missing Features
+
+- File operations
+    - [ ] Create new file / folder (`:mkdir`, `:touch`)
+    - [ ] Conflict handling on paste (overwrite / skip / rename / apply to all)
+    - [ ] Progress display for copy / move / delete (with cancel)
+    - [ ] Restore from trash
+    - [ ] Create symlinks / hardlinks and show link targets
+    - [ ] Preserve permissions, ownership and timestamps on copy (option)
+    - [ ] Properties dialog (size, owner, permissions, timestamps, MIME type)
+    - [ ] Change permissions / ownership (`:chmod`, `:chown`)
+    - [ ] Compress to / extract from archives (zip, tar.*, 7z, rar)
+    - [ ] Browse inside archives as folders
+    - [ ] Checksums (md5 / sha256) and file comparison
+- Navigation
+    - [ ] Open new tab / duplicate tab / reopen closed tab, reorder tabs
+    - [ ] Back / forward history per tab
+    - [ ] Bookmarks (add, remove, jump) and quick marks
+    - [ ] Frequent directory jumping (zoxide-style)
+    - [ ] Go to home / root / previous directory (`~`, `-`)
+    - [ ] Sidebar / places panel (home, mounts, bookmarks) and mounted devices (mount / unmount / eject)
+    - [ ] Tab completion in path bar and command bar
+    - [ ] Command history (up / down) and persistent history
+- Viewing
+    - [ ] Sorting: by name / size / date / type, ascending / descending, natural sort, folders first (option)
+    - [ ] Select by glob / regex pattern, invert selection
+    - [ ] Show / hide columns
+    - [ ] Watch filesystem for external changes (auto refresh, inotify)
+    - [ ] Show symlink, permission and broken-link indicators
+    - [ ] Show disk free space for current filesystem in status bar
+- Integration
+    - [ ] Open with... (choose application, remember default, `:open_with`)
+    - [ ] Open terminal here / run command in current directory
+    - [ ] Copy path / filename to system clipboard
+    - [ ] System clipboard integration for files (copy in navi, paste in other apps and vice versa)
+    - [ ] Drag and drop to and from other applications
+    - [ ] Context menu (right click) with the basic operations
+    - [ ] Remote filesystems (SFTP, SMB, FTP, MTP) via GVfs / KIO or built-in
+    - [ ] Pass marked files to shell commands (`%f`, `%s` placeholders)
+- Configuration
+    - [ ] Config file (keybindings, colours, columns, defaults) with reload command
+    - [ ] Built-in help / keybinding list (`:help`, `?`)
+    - [ ] Remember session (tabs, paths) across restarts
+    - [ ] Error reporting in UI (permission denied, disk full, failed operations)
 
 ## Medium Priority
 

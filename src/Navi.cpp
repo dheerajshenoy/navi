@@ -5,6 +5,7 @@
 #include "MarkList.hpp"
 #include "PathBar.hpp"
 #include "PreviewPanel.hpp"
+#include "PropertiesDialog.hpp"
 #include "SearchBar.hpp"
 #include "StatusBar.hpp"
 #include "TabWidget.hpp"
@@ -1005,6 +1006,12 @@ Navi::moveOperation()
 void
 Navi::initCommandMap()
 {
+    m_commandMap["properties"] = [this](int count, const QString &)
+    {
+        (void)count;
+        showFileProperties();
+    };
+
     m_commandMap["goto_tab"] = [this](int, const QString &tabn)
     {
         const int tab = tabn.toInt() - 1;
@@ -1413,4 +1420,11 @@ Navi::rename()
 
         reloadKeepCursor();
     }
+}
+
+void
+Navi::showFileProperties()
+{
+    PropertiesDialog dialog(m_model->fullPath(m_view->currentIndex()), this);
+    dialog.exec();
 }

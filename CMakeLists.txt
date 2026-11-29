@@ -52,6 +52,7 @@ add_executable(${PROJECT_NAME}
     src/TabWidget.cpp
     src/MarkList.cpp
     src/CommandBar.cpp
+    src/PropertiesDialog.cpp
 
     include/TableView.hpp
     include/Model.hpp
@@ -66,6 +67,7 @@ add_executable(${PROJECT_NAME}
     include/MarkList.hpp
     include/CommandBar.hpp
     include/VideoThumbnailer.hpp
+    include/PropertiesDialog.hpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

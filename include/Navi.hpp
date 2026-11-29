@@ -78,6 +78,7 @@ private:
     void onTabCloseRequested(int index);
     void copyOperation();
     void moveOperation();
+    void showFileProperties();
 
 private:
     TableView *m_view            = nullptr;

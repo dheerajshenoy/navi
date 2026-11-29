@@ -7,6 +7,7 @@
 
 #include <QAbstractItemModel>
 #include <QColor>
+#include <QDir>
 #include <QFutureWatcher>
 #include <QSet>
 
@@ -63,6 +64,13 @@ public:
         return index.isValid() ? &m_entries.at(index.row()) : nullptr;
     }
 
+    QString fullPath(const QModelIndex &index) const
+    {
+        return index.isValid()
+                   ? QDir(m_path).filePath(m_entries.at(index.row()).name)
+                   : QString();
+    }
+
     void toggleMark(const QModelIndex &index);
     void toggleMarkReverse();
 
@@ -109,8 +117,8 @@ private:
     QString m_path;
     std::vector<Entry> m_allEntries; // everything read from disk, sorted
     std::vector<Entry> m_entries;    // rows shown in the view
-    bool m_showHidden                                     = false;
-    QFutureWatcher<std::vector<Entry>> *m_futureWatcher   = nullptr;
+    bool m_showHidden                                    = false;
+    QFutureWatcher<std::vector<Entry>> *m_futureWatcher  = nullptr;
     QFutureWatcher<std::vector<Meta>> *m_metadataWatcher = nullptr;
     QString m_pendingSelect;
     std::shared_ptr<std::atomic<int>> m_metadataGen
