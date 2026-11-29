@@ -12,7 +12,6 @@ extern "C"
 }
 
 #include <QtConcurrent/QtConcurrent>
-#include <climits>
 
 Model::Model(const Config &config, QObject *parent)
     : m_config(config), QAbstractItemModel(parent)
@@ -98,11 +97,11 @@ Model::data(const QModelIndex &index, int role) const
             return QVariant::fromValue(entry.mtime);
 
         case MarkedRole:
-            return m_markedHere.contains(entry.raw);
+            return m_markedHere.contains(entry.name);
 
         case Qt::BackgroundRole:
             return m_config.mark.style == Config::MarkStyle::Background
-                           && m_markedHere.contains(entry.raw)
+                           && m_markedHere.contains(entry.name)
                        ? QVariant(m_markColor)
                        : QVariant();
 
@@ -121,7 +120,7 @@ Model::headerData(int section, Qt::Orientation orientation, int role) const
     // Mark style "header": tint the row-number cell instead of the row
     if (role == Qt::BackgroundRole
         && m_config.mark.style == Config::MarkStyle::Header
-        && m_markedHere.contains(m_entries[section].raw))
+        && m_markedHere.contains(m_entries[section].name))
         return m_markColor;
 
     if (role == Qt::DisplayRole)
@@ -138,52 +137,15 @@ Model::emitMarkChanged(int row)
     emit headerDataChanged(Qt::Vertical, row, row);
 }
 
-// Lexically normalises a path (absolute result): collapses "//", "." and
-// "..", drops a trailing slash. Works on bytes, so any file name survives.
-static QByteArray
-cleanPathRaw(const QByteArray &path)
-{
-    if (path.isEmpty())
-        return path;
-
-    QByteArray abs = path;
-    if (abs[0] != '/')
-    {
-        char buf[PATH_MAX];
-        if (::getcwd(buf, sizeof buf))
-            abs = QByteArray(buf) + '/' + path;
-    }
-
-    QByteArrayList parts;
-    for (const QByteArray &seg : abs.split('/'))
-    {
-        if (seg.isEmpty() || seg == ".")
-            continue;
-        if (seg == "..")
-        {
-            if (!parts.isEmpty())
-                parts.removeLast();
-            continue;
-        }
-        parts << seg;
-    }
-    return '/' + parts.join('/');
-}
-
 void
-Model::setPath(const QString &path)
-{
-    setPath(path.toLocal8Bit());
-}
-
-void
-Model::setPath(const QByteArray &path, const QByteArray &select)
+Model::setPath(const QString &path, const QString &select)
 {
     ++*m_metadataGen; // abandon any metadata scan of the old directory
     beginResetModel();
     m_allEntries.clear();
     m_entries.clear();
-    m_path = cleanPathRaw(path);
+    // Collapse "//", trailing slashes and "." / ".." in typed paths
+    m_path = path.isEmpty() ? path : QDir::cleanPath(path);
     endResetModel();
 
     m_pendingSelect = select;
@@ -191,13 +153,13 @@ Model::setPath(const QByteArray &path, const QByteArray &select)
 }
 
 void
-Model::asyncLoadEntries(const QByteArray &path)
+Model::asyncLoadEntries(const QString &path)
 {
     auto future = QtConcurrent::run([path]() -> std::vector<Entry>
     {
         std::vector<Entry> entries;
 
-        if (DIR *d = ::opendir(path.constData()))
+        if (DIR *d = ::opendir(path.toLocal8Bit().constData()))
         {
             const int dfd = ::dirfd(d);
             while (dirent *de = ::readdir(d))
@@ -207,14 +169,15 @@ Model::asyncLoadEntries(const QByteArray &path)
                     continue;
 
                 Entry e;
-                e.raw  = QByteArray(n);
-                e.name = QString::fromUtf8(e.raw); // display only; may be lossy
+                e.name = QString::fromLocal8Bit(n);
                 e.type = de->d_type;
 
+                // Links and filesystems without d_type: ask stat, which
+                // follows links, so a link to a folder is a folder
                 if (e.type == DT_UNKNOWN || e.type == DT_LNK)
                 {
                     struct stat st;
-                    if (::fstatat(dfd, n, &st, 0) == 0) // follows the link
+                    if (::fstatat(dfd, n, &st, 0) == 0)
                         e.type = S_ISDIR(st.st_mode) ? DT_DIR : DT_REG;
                     // broken link: leave DT_LNK / DT_UNKNOWN
                 }
@@ -245,9 +208,9 @@ Model::gotoParent(const QModelIndex &index)
     if (m_path.isEmpty() || m_path == "/")
         return;
 
-    const int slash          = m_path.lastIndexOf('/');
-    const QByteArray leaving = m_path.mid(slash + 1);
-    setPath(slash <= 0 ? QByteArray("/") : m_path.left(slash), leaving);
+    const int slash       = m_path.lastIndexOf('/');
+    const QString leaving = m_path.mid(slash + 1);
+    setPath(slash <= 0 ? QStringLiteral("/") : m_path.left(slash), leaving);
 }
 
 void
@@ -264,8 +227,8 @@ Model::gotoChild(const QModelIndex &index)
     if (entry.type != DT_DIR)
         return;
 
-    const QByteArray child = pathFor(entry.raw);
-    if (::access(child.constData(), R_OK | X_OK) != 0)
+    const QString child = markKey(entry.name);
+    if (::access(child.toLocal8Bit().constData(), R_OK | X_OK) != 0)
         return;
 
     setPath(child);
@@ -278,7 +241,7 @@ Model::rebuildVisibleEntries()
     m_entries.clear();
     m_entries.reserve(m_allEntries.size());
     for (const Entry &e : m_allEntries)
-        if (m_showHidden || !e.raw.startsWith('.'))
+        if (m_showHidden || !e.name.startsWith('.'))
             m_entries.push_back(e);
 }
 
@@ -295,10 +258,10 @@ Model::setShowHidden(bool show)
 }
 
 int
-Model::rowOf(const QByteArray &raw) const
+Model::rowOf(const QString &name) const
 {
     for (size_t i = 0; i < m_entries.size(); ++i)
-        if (m_entries[i].raw == raw)
+        if (m_entries[i].name == name)
             return int(i);
     return -1;
 }
@@ -316,8 +279,8 @@ Model::onEntriesLoaded()
     // call.
     m_markedHere.clear();
     for (const Entry &e : m_allEntries)
-        if (m_marks.contains(pathFor(e.raw)))
-            m_markedHere.insert(e.raw);
+        if (m_marks.contains(markKey(e.name)))
+            m_markedHere.insert(e.name);
 
     const int row = m_pendingSelect.isEmpty() ? -1 : rowOf(m_pendingSelect);
     m_pendingSelect.clear();
@@ -330,17 +293,18 @@ Model::onEntriesLoaded()
 void
 Model::asyncLoadMetadata()
 {
+    // The worker must not touch the model (it may be gone by the time it
+    // runs), so it gets its own copies and a shared generation counter.
     auto gen             = m_metadataGen;
     const int my         = ++*gen;
-    const QByteArray dir = m_path; // copy: the worker outlives this call
+    const QByteArray dir = m_path.toLocal8Bit();
     std::vector<QByteArray> names;
     names.reserve(m_allEntries.size());
-
     for (const Entry &e : m_allEntries)
-        names.push_back(e.raw);
+        names.push_back(e.name.toLocal8Bit());
 
     m_metadataWatcher->setFuture(
-        QtConcurrent::run([gen, my, dir, names = std::move(names)]() mutable
+        QtConcurrent::run([gen, my, dir, names = std::move(names)]()
     {
         std::vector<Meta> out(names.size());
         UniqueFd dfd{
@@ -354,12 +318,9 @@ Model::asyncLoadMetadata()
                 return std::vector<Meta>(); // newer load started, give up
 
             struct stat st;
-            if (fstatat(dfd.get(), names[i].constData(), &st, 0) == 0)
-            {
+            if (::fstatat(dfd.get(), names[i].constData(), &st, 0) == 0)
                 out[i] = {.size = st.st_size, .mtime = st.st_mtime};
-            }
         }
-
         return out;
     }));
 }
@@ -367,24 +328,30 @@ Model::asyncLoadMetadata()
 void
 Model::onMetadataLoaded()
 {
-    auto meta = m_metadataWatcher->future().takeResult(); // moves, no copy
+    auto meta = m_metadataWatcher->future().takeResult();
     if (meta.size() != m_allEntries.size())
-        return; // stale / cancelled
+        return; // cancelled, or the directory changed underneath us
+
+    // Update in place: a model reset here would throw away the current
+    // index / selection that rowReady() just set.
     for (size_t i = 0; i < meta.size(); ++i)
     {
         m_allEntries[i].size  = meta[i].size;
         m_allEntries[i].mtime = meta[i].mtime;
     }
+
+    // Same rows as before, so no reset needed
     rebuildVisibleEntries();
     if (!m_entries.empty())
-        emit dataChanged(index(0, 0), index(int(m_entries.size()) - 1, 0),
+        emit dataChanged(index(0, 0),
+                         index(int(m_entries.size()) - 1, columnCount() - 1),
                          {SizeRole, MtimeRole});
 }
 
-QByteArray
-Model::pathFor(const QByteArray &raw) const
+QString
+Model::markKey(const QString &name) const
 {
-    return m_path.endsWith('/') ? m_path + raw : m_path + '/' + raw;
+    return m_path.endsWith('/') ? m_path + name : m_path + "/" + name;
 }
 
 // Marks or unmarks the entry at `row` and tells listeners. The caller
@@ -392,19 +359,18 @@ Model::pathFor(const QByteArray &raw) const
 void
 Model::setMarked(int row, bool marked)
 {
-    const QByteArray &raw = m_entries[row].raw;
-    const QByteArray key  = pathFor(raw);
+    const QString &name = m_entries[row].name;
     if (marked)
     {
-        m_markedHere.insert(raw);
-        m_marks.insert(key);
-        emit markAdded(key);
+        m_markedHere.insert(name);
+        m_marks.insert(markKey(name));
+        emit markAdded(markKey(name));
     }
     else
     {
-        m_markedHere.remove(raw);
-        m_marks.remove(key);
-        emit markRemoved(key);
+        m_markedHere.remove(name);
+        m_marks.remove(markKey(name));
+        emit markRemoved(markKey(name));
     }
 }
 
@@ -418,7 +384,7 @@ Model::toggleMark(const QModelIndex &index)
     if (row < 0 || row >= int(m_entries.size()))
         return;
 
-    setMarked(row, !m_markedHere.contains(m_entries[row].raw));
+    setMarked(row, !m_markedHere.contains(m_entries[row].name));
     emitMarkChanged(row);
 }
 
@@ -427,13 +393,13 @@ Model::toggleMarkReverse()
 {
     for (int row = 0; row < m_entries.size(); ++row)
     {
-        setMarked(row, !m_markedHere.contains(m_entries[row].raw));
+        setMarked(row, !m_markedHere.contains(m_entries[row].name));
         emitMarkChanged(row);
     }
 }
 
 void
-Model::removeMark(const QByteArray &path)
+Model::removeMark(const QString &path)
 {
     // Marks can be in any folder, not just the one being viewed
     if (!m_marks.remove(path))
@@ -444,8 +410,8 @@ Model::removeMark(const QByteArray &path)
     const int slash = path.lastIndexOf('/');
     if (slash < 0)
         return;
-    const QByteArray dir  = slash == 0 ? QByteArray("/") : path.left(slash);
-    const QByteArray name = path.mid(slash + 1);
+    const QString dir  = slash == 0 ? QStringLiteral("/") : path.left(slash);
+    const QString name = path.mid(slash + 1);
     if (dir != m_path)
         return;
 
@@ -460,7 +426,7 @@ Model::markAll()
 {
     for (int row = 0; row < m_entries.size(); ++row)
     {
-        if (!m_markedHere.contains(m_entries[row].raw))
+        if (!m_markedHere.contains(m_entries[row].name))
         {
             setMarked(row, true);
             emitMarkChanged(row);
@@ -473,7 +439,7 @@ Model::clearMarks()
 {
     for (int row = 0; row < m_entries.size(); ++row)
     {
-        if (m_markedHere.contains(m_entries[row].raw))
+        if (m_markedHere.contains(m_entries[row].name))
         {
             setMarked(row, false);
             emitMarkChanged(row);

@@ -29,6 +29,8 @@
 - `Model::NameRole`: the plain file name, without the display-only trailing `/`.
 
 ### Changed
+- A symlink to a folder is listed and opened as a folder (entries whose type is unknown or a link are resolved with `fstatat`).
+- The size/mtime pass stats entries relative to one open directory descriptor and returns only the numbers, instead of copying every entry.
 - Key bindings are now case-sensitive (`g`/`G`, `n`/`N`) and lowercase by default (`h j k l`).
 - Image previews are decoded off the GUI thread (EXIF rotation applied, large images decoded at reduced size) and drawn aspect-fit from a cached scaled pixmap.
 - Directory names are stored plain; the trailing `/` is added only for display. Search and preview now use the plain name.
@@ -40,6 +42,8 @@
 - `TableView` no longer does built-in type-to-select, and has no frame.
 
 ### Fixed
+- Copy no longer fails when `copy_file_range` is unsupported (older kernels, other filesystems, `/proc`): it falls back to a read/write loop. `errno` is also read right after the call that failed.
+- The metadata worker no longer reads the model after it is destroyed; it holds a shared generation counter, and the model waits for it on exit.
 - `<C-d>` / `<C-u>` scroll by half a page, moving the cursor and the view together, instead of misjudging the visible rows.
 - A second row stayed highlighted after `<C-d>` / `<C-u>`: the table now uses single selection.
 - MuPDF printed "UNHANDLED EXCEPTION" for every document it failed to open (errors were not cleared on 1.26+).

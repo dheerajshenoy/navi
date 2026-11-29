@@ -49,11 +49,11 @@ struct SwsFree
 } // namespace
 
 QImage
-videoThumbnail(const QByteArray &path, int targetWidth)
+videoThumbnail(const QString &path, int targetWidth)
 {
 #ifdef NAVI_HAS_FFMPEG
     AVFormatContext *raw = nullptr;
-    if (avformat_open_input(&raw, path.constData(), nullptr,
+    if (avformat_open_input(&raw, path.toLocal8Bit().constData(), nullptr,
                             nullptr)
         < 0)
         return {};

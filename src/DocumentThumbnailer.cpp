@@ -5,12 +5,13 @@
 #include <mupdf/fitz.h>
 
 QImage
-documentThumbnail(const QByteArray &path, int targetSize, bool *encrypted)
+documentThumbnail(const QString &path, int targetSize, bool *encrypted)
 {
     fz_context *ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
     if (!ctx)
         return {};
 
+    const QByteArray pathC = path.toLocal8Bit();
 
     fz_document *doc = nullptr;
     fz_page *page    = nullptr;
@@ -22,7 +23,7 @@ documentThumbnail(const QByteArray &path, int targetSize, bool *encrypted)
     fz_try(ctx)
     {
         fz_register_document_handlers(ctx);
-        doc = fz_open_document(ctx, path.constData());
+        doc = fz_open_document(ctx, pathC.constData());
 
         if (fz_needs_password(ctx, doc))
         {
@@ -56,7 +57,7 @@ documentThumbnail(const QByteArray &path, int targetSize, bool *encrypted)
         // otherwise it is flagged as "UNHANDLED EXCEPTION" later on.
         // An encrypted document is an expected case, so don't warn for it.
         if (!(encrypted && *encrypted))
-            qWarning() << "MuPDF:" << QString::fromLocal8Bit(path) << fz_caught_message(ctx);
+            qWarning() << "MuPDF:" << path << fz_caught_message(ctx);
         fz_ignore_error(ctx);
         pix = nullptr;
     }

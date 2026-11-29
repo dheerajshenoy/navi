@@ -9,7 +9,6 @@
 #include <QColor>
 #include <QFutureWatcher>
 #include <QSet>
-#include <algorithm>
 
 const std::unordered_map<Operation, QColor> OperationNames
     = {{Operation::Copy, QColor(0, 255, 0, 64)},
@@ -32,27 +31,15 @@ public:
     Model(const Config &config, QObject *parent = nullptr);
     ~Model();
 
-    // Paths are raw bytes (a file name need not be valid UTF-8); QString
-    // versions are for display only.
-    const QByteArray &pathRaw() const
+    const QString &path() const
     {
         return m_path;
     }
 
-    QString path() const
-    {
-        return QString::fromLocal8Bit(m_path);
-    }
-
-    // Absolute path of the entry `raw` in the current directory
-    QByteArray pathFor(const QByteArray &raw) const;
-
     void gotoParent(const QModelIndex &hlIndex = QModelIndex());
     void gotoChild(const QModelIndex &index = QModelIndex());
 
-    void setPath(const QByteArray &path,
-                 const QByteArray &select = QByteArray());
-    void setPath(const QString &path);
+    void setPath(const QString &path, const QString &select = QString());
     QModelIndex index(int row, int column,
                       const QModelIndex &parent = QModelIndex()) const override;
     QModelIndex parent(const QModelIndex &index) const override;
@@ -63,7 +50,7 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation,
                         int role = Qt::DisplayRole) const override;
 
-    int rowOf(const QByteArray &raw) const;
+    int rowOf(const QString &name) const;
 
     bool showHidden() const
     {
@@ -79,10 +66,10 @@ public:
     void toggleMark(const QModelIndex &index);
     void toggleMarkReverse();
 
-    QByteArrayList marks() const
+    QStringList marks() const
     {
-        QByteArrayList list(m_marks.begin(), m_marks.end());
-        std::sort(list.begin(), list.end());
+        QStringList list(m_marks.begin(), m_marks.end());
+        list.sort();
         return list;
     }
 
@@ -99,37 +86,38 @@ public:
     }
 
     void clearMarks();
-    void removeMark(const QByteArray &path);
+    void removeMark(const QString &path);
     void setMarkOperation(Operation op);
 
 signals:
     void dirLoaded();
     void rowReady(int row);
-    void markAdded(const QByteArray &path);
-    void markRemoved(const QByteArray &path);
+    void markAdded(const QString &path);
+    void markRemoved(const QString &path);
 
 private:
-    void asyncLoadEntries(const QByteArray &path);
+    void asyncLoadEntries(const QString &path);
     void asyncLoadMetadata();
     void onMetadataLoaded();
     void onEntriesLoaded();
     void rebuildVisibleEntries();
+    QString markKey(const QString &name) const;
     void setMarked(int row, bool marked);
     void emitMarkChanged(int row);
 
 private:
-    QByteArray m_path;
+    QString m_path;
     std::vector<Entry> m_allEntries; // everything read from disk, sorted
     std::vector<Entry> m_entries;    // rows shown in the view
-    bool m_showHidden                                    = false;
-    QFutureWatcher<std::vector<Entry>> *m_futureWatcher  = nullptr;
+    bool m_showHidden                                     = false;
+    QFutureWatcher<std::vector<Entry>> *m_futureWatcher   = nullptr;
     QFutureWatcher<std::vector<Meta>> *m_metadataWatcher = nullptr;
-    QByteArray m_pendingSelect;
+    QString m_pendingSelect;
     std::shared_ptr<std::atomic<int>> m_metadataGen
         = std::make_shared<std::atomic<int>>(0);
-    QSet<QByteArray> m_marks;      // absolute paths, kept across directories
-    QSet<QByteArray> m_markedHere; // plain names marked in m_path (for data())
+    QSet<QString> m_marks;      // absolute paths, kept across directories
+    QSet<QString> m_markedHere; // plain names marked in m_path (for data())
     const Config &m_config;
     Operation m_markOp = Operation::None;
-    QColor m_markColor = QColor(0, 255, 0, 64);
+    QColor m_markColor = QColor(0, 255, 0, 64); // semi-transparent green
 };

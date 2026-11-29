@@ -1,6 +1,6 @@
 #pragma once
 #include <QImage>
-#include <QByteArray>
+#include <QString>
 
 QImage
-videoThumbnail(const QByteArray &path, int targetWidth = 256);
+videoThumbnail(const QString &path, int targetWidth = 256);

@@ -3,7 +3,6 @@
 #include <QWidget>
 
 class QListWidget;
-class QListWidgetItem;
 
 // Shows the marked paths. Purely a view: the Model owns the marks and tells
 // this widget through addMark/removeMark; user actions go out as signals.
@@ -13,19 +12,17 @@ class MarkList : public QWidget
 public:
     MarkList(QWidget *parent = nullptr);
 
-    // Paths are raw bytes; the list shows them decoded, but keeps the bytes
-    void addMark(const QByteArray &path);
-    void removeMark(const QByteArray &path);
+    void addMark(const QString &path);
+    void removeMark(const QString &path);
     void clearMarks();
 
 signals:
-    void markRemoveRequested(const QByteArray &path); // Delete on an item
-    void markActivated(const QByteArray &path);       // Enter / double-click
+    void markRemoveRequested(const QString &path); // Delete on an item
+    void markActivated(const QString &path);       // Enter / double-click
 
 private:
     void initUI();
     void initConnections();
-    QListWidgetItem *findItem(const QByteArray &path) const;
 
     QListWidget *m_listWidget = nullptr;
 };
