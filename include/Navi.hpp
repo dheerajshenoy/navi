@@ -4,9 +4,12 @@
 #include "Operation.hpp"
 #include "argparse.hpp"
 
+#include <QList>
 #include <QMainWindow>
+#include <QPointer>
 #include <unordered_map>
 
+class View;
 class TabWidget;
 class MarkList;
 class StatusBar;
@@ -34,10 +37,9 @@ public:
         m_visualSelectionMode = enabled;
     }
 
-    void setPath(const QString &path)
-    {
-        m_model->setPath(path);
-    }
+    View *currentView() const;
+
+    void setPath(const QString &path);
 
     void gotoParent();
     void gotoChild(QModelIndex index = QModelIndex());
@@ -80,9 +82,16 @@ private:
     void moveOperation();
     void showFileProperties();
 
+    // Per-tab state: the active View owns the Model and TableView
+    View *addView(const QString &path);
+    void onCurrentTabChanged(int index);
+    QList<View *> views() const;
+    Model *model() const;
+    TableView *tableView() const;
+
 private:
-    TableView *m_view            = nullptr;
-    Model *m_model               = nullptr;
+    QPointer<View> m_activeView;  // last View tab that was current
+    QPointer<View> m_pendingView; // View whose marks copy/move will use
     PreviewPanel *m_previewPanel = nullptr;
     PathBar *m_pathBar           = nullptr;
     SearchBar *m_searchBar       = nullptr;

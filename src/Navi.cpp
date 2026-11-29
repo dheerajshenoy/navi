@@ -11,6 +11,7 @@
 #include "TabWidget.hpp"
 #include "TableView.hpp"
 #include "UniqueFd.hpp"
+#include "View.hpp"
 
 #include <QApplication>
 #include <QDateTime>
@@ -360,7 +361,6 @@ Navi::initUI()
     QWidget *widget     = new QWidget();
     QVBoxLayout *layout = new QVBoxLayout();
     m_pathBar           = new PathBar(this);
-    m_view              = new TableView(this);
     m_previewPanel      = new PreviewPanel(this);
     m_statusBar         = new StatusBar(this);
     m_searchBar         = new SearchBar(this);
@@ -370,33 +370,140 @@ Navi::initUI()
     m_markList  = new MarkList(this);
     m_tabWidget = new TabWidget(this);
 
+    // One preview shared by all tabs; each tab is a View (Model + TableView)
     QSplitter *splitter = new QSplitter(Qt::Horizontal, this);
-
-    splitter->addWidget(m_view);
+    splitter->addWidget(m_tabWidget);
     splitter->addWidget(m_previewPanel);
-
     splitter->setStretchFactor(0, 1);
 
     setStatusBar(m_statusBar);
 
     layout->addWidget(m_pathBar);
-    layout->addWidget(m_tabWidget, 1);
+    layout->addWidget(splitter, 1);
     layout->addWidget(m_searchBar);
     layout->addWidget(m_commandBar);
     widget->setLayout(layout);
     setCentralWidget(widget);
 
-    m_model = new Model(m_config, this);
+    addView(m_initialPath.isEmpty() ? QDir::homePath() : m_initialPath);
+}
 
-    if (!m_initialPath.isEmpty())
-        m_model->setPath(m_initialPath, "");
-    else
-        m_model->setPath(QDir::homePath(), "");
+// Create a tab with its own Model + TableView and wire it to the shared UI.
+// Handlers that touch shared widgets only act while this View is current.
+View *
+Navi::addView(const QString &path)
+{
+    auto *view      = new View(m_config, this);
+    Model *model    = view->model();
+    TableView *tv   = view->tableView();
+    const int index = m_tabWidget->addTab(view, path);
+    if (!m_activeView)
+        m_activeView = view;
 
-    m_view->setModel(m_model);
-    m_view->setFocusPolicy(Qt::StrongFocus);
+    connect(tv, &TableView::clicked, this,
+            [this](const QModelIndex &idx) { gotoChild(idx); });
 
-    m_tabWidget->addTab(splitter, m_model->path());
+    connect(model, &Model::dirLoaded, this, [this, view, model]()
+    {
+        const QString dirName = QDir(model->path()).dirName();
+        const int i           = m_tabWidget->indexOf(view);
+        if (i >= 0)
+            m_tabWidget->setTabText(i, dirName.isEmpty() ? model->path()
+                                                         : dirName);
+        if (view != currentView())
+            return;
+        m_pathBar->setPath(model->path());
+        // matches point at rows of the previous directory
+        clearSearchMatches();
+    });
+
+    connect(model, &Model::rowReady, this, [model, tv](int row)
+    {
+        QModelIndex idx = model->index(row, 0);
+        if (!idx.isValid()) // not found (e.g. hidden) or nothing pending
+            idx = model->index(0, 0);
+        if (!idx.isValid())
+            return;
+        tv->setCurrentIndex(idx);
+        tv->scrollTo(idx, QAbstractItemView::PositionAtCenter);
+    });
+
+    // Size/mtime arrive after the listing (pass 2): refresh the status bar
+    connect(model, &Model::dataChanged, this, [this, view]()
+    {
+        if (view == currentView())
+            refreshStatusBar();
+    });
+
+    auto onCurrent = [this, view](const QModelIndex &cur,
+                                  const QModelIndex &prev)
+    {
+        if (view == currentView())
+            handleCurrentIndexChanged(cur, prev);
+    };
+    connect(tv, &TableView::currentIndexChanged, this, onCurrent);
+    connect(tv->selectionModel(), &QItemSelectionModel::currentChanged, this,
+            onCurrent);
+
+    // The model owns the marks; the list just mirrors them
+    connect(model, &Model::markAdded, m_markList,
+            [this, view, model](const QString &p)
+    {
+        if (view == currentView())
+            m_statusBar->setMarkCount(model->markCount());
+        m_markList->addMark(p);
+    });
+    connect(model, &Model::markRemoved, m_markList,
+            [this, view, model](const QString &p)
+    {
+        if (view == currentView())
+            m_statusBar->setMarkCount(model->markCount());
+        m_markList->removeMark(p);
+    });
+
+    model->setPath(path, "");
+    Q_UNUSED(index);
+    return view;
+}
+
+QList<View *>
+Navi::views() const
+{
+    QList<View *> list;
+    for (int i = 0; i < m_tabWidget->count(); ++i)
+        if (auto *v = qobject_cast<View *>(m_tabWidget->widget(i)))
+            list << v;
+    return list;
+}
+
+Model *
+Navi::model() const
+{
+    return currentView()->model();
+}
+
+TableView *
+Navi::tableView() const
+{
+    return currentView()->tableView();
+}
+
+// Tab switched: point the shared widgets (path bar, status bar, preview) at it
+void
+Navi::onCurrentTabChanged(int index)
+{
+    auto *view = qobject_cast<View *>(m_tabWidget->widget(index));
+    if (!view)
+        return; // e.g. the mark list: keep showing the last View
+    m_activeView = view;
+
+    clearSearchMatches();
+    m_pathBar->setPath(view->model()->path());
+    m_statusBar->setMarkCount(view->model()->markCount());
+
+    const QModelIndex cur = view->tableView()->currentIndex();
+    handleCurrentIndexChanged(cur, QModelIndex());
+    view->tableView()->setFocus();
 }
 
 void
@@ -405,49 +512,21 @@ Navi::initConnections()
     connect(m_tabWidget, &TabWidget::tabCloseRequested, this,
             &Navi::onTabCloseRequested);
 
-    connect(m_view, &TableView::clicked, this, &Navi::gotoChild);
-    connect(m_model, &Model::dirLoaded, this, [this]()
-    {
-        m_pathBar->setPath(m_model->path());
-        const QString dirName = QDir(m_model->path()).dirName();
-        m_tabWidget->setTabText(0,
-                                dirName.isEmpty() ? m_model->path() : dirName);
-        // matches point at rows of the previous directory
-        clearSearchMatches();
-    });
-
-    connect(m_model, &Model::rowReady, this, [this](int row)
-    {
-        QModelIndex idx = m_model->index(row, 0);
-        if (!idx.isValid()) // not found (e.g. hidden) or nothing pending
-            idx = m_model->index(0, 0);
-        if (!idx.isValid())
-            return;
-        m_view->setCurrentIndex(idx);
-        m_view->scrollTo(idx, QAbstractItemView::PositionAtCenter);
-    });
-
-    // Size/mtime arrive after the listing (pass 2): refresh the status bar
-    connect(m_model, &Model::dataChanged, this, &Navi::refreshStatusBar);
+    connect(m_tabWidget, &TabWidget::currentChanged, this,
+            &Navi::onCurrentTabChanged);
 
     connect(m_pathBar, &PathBar::pathRequested, this,
             [this](const QString &path)
     {
-        m_model->setPath(path);
+        model()->setPath(path);
         focusView();
     });
 
     connect(m_pathBar, &PathBar::cancelled, this, [this]()
     {
-        m_pathBar->setPath(m_model->path());
+        m_pathBar->setPath(model()->path());
         focusView();
     });
-
-    connect(m_view, &TableView::currentIndexChanged, this,
-            &Navi::handleCurrentIndexChanged);
-
-    connect(m_view->selectionModel(), &QItemSelectionModel::currentChanged,
-            this, &Navi::handleCurrentIndexChanged);
 
     connect(m_searchBar, &SearchBar::searchTextChanged, this,
             &Navi::onSearchTextChanged);
@@ -466,11 +545,13 @@ Navi::initConnections()
     connect(m_searchBar, &SearchBar::searchCancelled, this, [this]()
     {
         clearSearchMatches();
-        const QModelIndex origin = m_model->index(m_searchOriginRow, 0);
+        auto *view               = currentView();
+        const QModelIndex origin = view->model()->index(m_searchOriginRow, 0);
         if (origin.isValid())
         {
-            m_view->setCurrentIndex(origin);
-            m_view->scrollTo(origin, QAbstractItemView::PositionAtCenter);
+            view->tableView()->setCurrentIndex(origin);
+            view->tableView()->scrollTo(origin,
+                                        QAbstractItemView::PositionAtCenter);
         }
         focusView();
     });
@@ -511,25 +592,18 @@ Navi::initConnections()
         focusView();
     });
 
-    // The model owns the marks; the list just mirrors them
-    connect(m_model, &Model::markAdded, m_markList, [this](const QString &path)
-    {
-        m_statusBar->setMarkCount(m_model->markCount());
-        m_markList->addMark(path);
-    });
-    connect(m_model, &Model::markRemoved, m_markList,
+    connect(m_markList, &MarkList::markRemoveRequested, this,
             [this](const QString &path)
     {
-        m_statusBar->setMarkCount(m_model->markCount());
-        m_markList->removeMark(path);
+        for (View *v : views())
+            v->model()->removeMark(path);
     });
-    connect(m_markList, &MarkList::markRemoveRequested, m_model,
-            &Model::removeMark);
     connect(m_markList, &MarkList::markActivated, this,
             [this](const QString &path)
     {
-        m_tabWidget->setCurrentIndex(0);
-        m_model->setPath(dirName(path), baseName(path));
+        View *view = currentView();
+        m_tabWidget->setCurrentWidget(view);
+        view->model()->setPath(dirName(path), baseName(path));
         focusView();
     });
 }
@@ -537,25 +611,25 @@ Navi::initConnections()
 void
 Navi::gotoParent()
 {
-    m_model->gotoParent();
+    model()->gotoParent();
 }
 
 void
 Navi::gotoChild(QModelIndex index)
 {
-    m_model->gotoChild(index.isValid() ? index : m_view->currentIndex());
+    model()->gotoChild(index.isValid() ? index : tableView()->currentIndex());
 }
 
 void
 Navi::highlightNext()
 {
-    m_view->highlightNext();
+    tableView()->highlightNext();
 }
 
 void
 Navi::highlightPrev()
 {
-    m_view->highlightPrev();
+    tableView()->highlightPrev();
 }
 
 void
@@ -576,6 +650,7 @@ Navi::initShortcuts()
 
     m_keys->bind("J", "preview_next_page");
     m_keys->bind("K", "preview_prev_page");
+    m_keys->bind("<C-t>", "new_tab");
     m_keys->bind("<C-w>", "close_tab");
     m_keys->bind("<C-a>", "mark_all");
     m_keys->bind("<Esc>", "clear_marks");
@@ -624,7 +699,7 @@ Navi::onSearchTextChanged(const QString &text)
     if (text.isEmpty())
         return;
 
-    m_searchMatchIndexes = m_model->match(m_model->index(0, 0), Model::NameRole,
+    m_searchMatchIndexes = model()->match(model()->index(0, 0), Model::NameRole,
                                           text, -1, Qt::MatchRegularExpression);
     if (m_searchMatchIndexes.isEmpty())
         return;
@@ -662,8 +737,8 @@ Navi::selectSearchMatch(int matchIndex)
 {
     m_searchCurrentIndex    = matchIndex;
     const QModelIndex index = m_searchMatchIndexes.at(matchIndex);
-    m_view->setCurrentIndex(index);
-    m_view->scrollTo(index, QAbstractItemView::PositionAtCenter);
+    tableView()->setCurrentIndex(index);
+    tableView()->scrollTo(index, QAbstractItemView::PositionAtCenter);
     m_statusBar->setSearchMatchCount(matchIndex + 1,
                                      m_searchMatchIndexes.size());
 }
@@ -675,7 +750,7 @@ Navi::jumpToMatch(int steps)
         return;
 
     m_searchMatchIndexes
-        = m_model->match(m_model->index(0, 0), Model::NameRole,
+        = model()->match(model()->index(0, 0), Model::NameRole,
                          m_lastSearchText, -1, Qt::MatchRegularExpression);
     const int n = m_searchMatchIndexes.size();
     if (n == 0)
@@ -684,9 +759,9 @@ Navi::jumpToMatch(int steps)
         return;
     }
 
-    const int cur = m_view->currentIndex().isValid()
-                        ? m_view->currentIndex().row()
-                        : (steps > 0 ? -1 : m_model->rowCount());
+    const int cur = tableView()->currentIndex().isValid()
+                        ? tableView()->currentIndex().row()
+                        : (steps > 0 ? -1 : model()->rowCount());
 
     // First match strictly after the cursor (forward) / last strictly before
     // it (backward), wrapping around the ends. Rows are in ascending order.
@@ -734,24 +809,25 @@ Navi::searchMatchPrev(int count)
 void
 Navi::focusView()
 {
-    m_view->setFocus();
+    if (View *v = currentView())
+        v->tableView()->setFocus();
 }
 
 void
 Navi::gotoRow(int row)
 {
-    const int last = m_model->rowCount() - 1;
+    const int last = model()->rowCount() - 1;
     if (last < 0)
         return;
-    QModelIndex index = m_model->index(qBound(0, row, last), 0);
-    m_view->setCurrentIndex(index);
-    m_view->scrollTo(index, QAbstractItemView::PositionAtCenter);
+    QModelIndex index = model()->index(qBound(0, row, last), 0);
+    tableView()->setCurrentIndex(index);
+    tableView()->scrollTo(index, QAbstractItemView::PositionAtCenter);
 }
 
 void
 Navi::gotoLastEntry()
 {
-    gotoRow(m_model->rowCount() - 1);
+    gotoRow(model()->rowCount() - 1);
 }
 
 void
@@ -772,34 +848,34 @@ Navi::handleCurrentIndexChanged(const QModelIndex &current,
     }
 
     m_previewPanel->setPath(
-        QDir(m_model->path())
-            .filePath(m_model->data(current, Model::NameRole).toString()));
+        QDir(model()->path())
+            .filePath(model()->data(current, Model::NameRole).toString()));
 
-    m_statusBar->setEntry(m_model->entry(current));
+    m_statusBar->setEntry(model()->entry(current));
 
     if (m_visualSelectionMode)
-        m_model->toggleMark(current);
+        model()->toggleMark(current);
 }
 
 void
 Navi::toggleHidden()
 {
     const QString name
-        = m_model->data(m_view->currentIndex(), Model::NameRole).toString();
+        = model()->data(tableView()->currentIndex(), Model::NameRole).toString();
 
-    m_model->setShowHidden(!m_model->showHidden());
+    model()->setShowHidden(!model()->showHidden());
 
     // rows changed, so earlier search matches point at the wrong entries
     clearSearchMatches();
 
-    const int row = name.isEmpty() ? -1 : m_model->rowOf(name);
+    const int row = name.isEmpty() ? -1 : model()->rowOf(name);
     gotoRow(row < 0 ? 0 : row);
 }
 
 void
 Navi::refreshStatusBar()
 {
-    m_statusBar->setEntry(m_model->entry(m_view->currentIndex()));
+    m_statusBar->setEntry(model()->entry(tableView()->currentIndex()));
 }
 
 void
@@ -808,7 +884,7 @@ Navi::onSearchRequested(bool backward)
     m_searchBackward = backward;
     clearSearchMatches();
     m_searchOriginRow
-        = m_view->currentIndex().isValid() ? m_view->currentIndex().row() : 0;
+        = tableView()->currentIndex().isValid() ? tableView()->currentIndex().row() : 0;
     m_searchBar->show();
     QLineEdit *lineEdit = m_searchBar->findChild<QLineEdit *>();
     lineEdit->setFocus();
@@ -832,8 +908,8 @@ void
 Navi::reloadKeepCursor()
 {
     const QString name
-        = m_model->data(m_view->currentIndex(), Model::NameRole).toString();
-    m_model->setPath(m_model->path(), name);
+        = model()->data(tableView()->currentIndex(), Model::NameRole).toString();
+    model()->setPath(model()->path(), name);
 }
 
 // Run `command` with /bin/sh -c in the directory being viewed.
@@ -853,13 +929,13 @@ Navi::runShell(const QString &command)
     if (cmd.isEmpty())
         return;
 
-    const QString dir = m_model->path();
+    const QString dir = model()->path();
 
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("NAVI_DIR", dir);
-    env.insert("NAVI_MARKS", m_model->marks().join('\n'));
+    env.insert("NAVI_MARKS", model()->marks().join('\n'));
     const QString current
-        = m_model->data(m_view->currentIndex(), Model::NameRole).toString();
+        = model()->data(tableView()->currentIndex(), Model::NameRole).toString();
     if (!current.isEmpty())
         env.insert("NAVI_FILE", QDir(dir).filePath(current));
 
@@ -920,7 +996,7 @@ Navi::runShell(const QString &command)
         p->deleteLater();
 
         // Only if the user is still looking at the directory it ran in
-        if (m_model->path() == dir)
+        if (model()->path() == dir)
             reloadKeepCursor();
     });
 
@@ -951,11 +1027,16 @@ Navi::paste()
 void
 Navi::copyOperation()
 {
-    const auto markedFiles = m_model->marks();
+    // Marks live in the tab where copy/move was issued; the destination is
+    // the tab being viewed now
+    View *src = m_pendingView;
+    if (!src)
+        return;
+    const auto markedFiles = src->model()->marks();
     if (markedFiles.isEmpty())
         return;
 
-    const QDir dstDir(m_model->path());
+    const QDir dstDir(model()->path());
     QStringList failures;
 
     for (const QString &srcPath : markedFiles)
@@ -973,17 +1054,22 @@ Navi::copyOperation()
     if (!failures.isEmpty())
         qWarning().noquote() << "Copy failed for:\n  " << failures.join("\n  ");
 
-    m_model->clearMarks();
+    src->model()->clearMarks();
 }
 
 void
 Navi::moveOperation()
 {
-    const auto markedFiles = m_model->marks();
+    // Marks live in the tab where copy/move was issued; the destination is
+    // the tab being viewed now
+    View *src = m_pendingView;
+    if (!src)
+        return;
+    const auto markedFiles = src->model()->marks();
     if (markedFiles.isEmpty())
         return;
 
-    const QDir dstDir(m_model->path());
+    const QDir dstDir(model()->path());
     QStringList failures;
 
     for (const QString &srcPath : markedFiles)
@@ -996,7 +1082,7 @@ Navi::moveOperation()
             failures << QStringLiteral("%1: %2").arg(name, error);
     }
 
-    m_model->clearMarks();
+    src->model()->clearMarks();
     reloadKeepCursor();
 
     if (!failures.isEmpty())
@@ -1019,6 +1105,12 @@ Navi::initCommandMap()
             m_tabWidget->setCurrentIndex(tab);
     };
 
+    m_commandMap["new_tab"] = [this](int, const QString &)
+    {
+        const QString path = model()->path();
+        m_tabWidget->setCurrentWidget(addView(path));
+    };
+
     m_commandMap["close_tab"] = [this](int, const QString &)
     {
         const int tab = m_tabWidget->currentIndex();
@@ -1035,13 +1127,13 @@ Navi::initCommandMap()
     m_commandMap["mark_all"] = [this](int count, const QString &)
     {
         (void)count;
-        m_model->markAll();
+        model()->markAll();
     };
 
     m_commandMap["clear_marks"] = [this](int count, const QString &)
     {
         (void)count;
-        m_model->clearMarks();
+        model()->clearMarks();
     };
 
     m_commandMap["clear_search"] = [this](int count, const QString &)
@@ -1053,20 +1145,20 @@ Navi::initCommandMap()
     m_commandMap["centerscreen"] = [this](int count, const QString &)
     {
         (void)count;
-        m_view->scrollTo(m_view->currentIndex(),
+        tableView()->scrollTo(tableView()->currentIndex(),
                          QAbstractItemView::PositionAtCenter);
     };
 
     m_commandMap["page_down"] = [this](int count, const QString &)
     {
         (void)count;
-        m_view->pageDown();
+        tableView()->pageDown();
     };
 
     m_commandMap["page_up"] = [this](int count, const QString &)
     {
         (void)count;
-        m_view->pageUp();
+        tableView()->pageUp();
     };
 
     m_commandMap["preview_next_page"] = [this](int count, const QString &)
@@ -1084,14 +1176,14 @@ Navi::initCommandMap()
     m_commandMap["toggle_mark"] = [this](int count, const QString &)
     {
         (void)count;
-        m_model->toggleMark(m_view->currentIndex());
+        model()->toggleMark(tableView()->currentIndex());
         highlightNext();
     };
 
     m_commandMap["toggle_reverse_mark"] = [this](int count, const QString &)
     {
         (void)count;
-        m_model->toggleMarkReverse();
+        model()->toggleMarkReverse();
     };
 
     m_commandMap["goto_parent"] = [this](int count, const QString &)
@@ -1103,7 +1195,7 @@ Navi::initCommandMap()
     m_commandMap["goto_child"] = [this](int count, const QString &)
     {
         (void)count;
-        gotoChild(m_view->currentIndex());
+        gotoChild(tableView()->currentIndex());
     };
 
     m_commandMap["highlight_next"] = [this](int count, const QString &)
@@ -1216,15 +1308,17 @@ Navi::initCommandMap()
     m_commandMap["move"] = [this](int count, const QString &)
     {
         (void)count;
-        m_pendingOp = Operation::Move;
-        m_model->setMarkOperation(Operation::Move);
+        m_pendingOp   = Operation::Move;
+        m_pendingView = currentView();
+        model()->setMarkOperation(Operation::Move);
     };
 
     m_commandMap["copy"] = [this](int count, const QString &)
     {
         (void)count;
-        m_pendingOp = Operation::Copy;
-        m_model->setMarkOperation(Operation::Copy);
+        m_pendingOp   = Operation::Copy;
+        m_pendingView = currentView();
+        model()->setMarkOperation(Operation::Copy);
     };
 
     m_commandMap["paste"] = [this](int count, const QString &)
@@ -1249,7 +1343,7 @@ Navi::initCommandMap()
 bool
 Navi::eventFilter(QObject *obj, QEvent *event)
 {
-    if (obj == m_view)
+    if (qobject_cast<TableView *>(obj))
     {
         if (event->type() == QEvent::KeyPress)
         {
@@ -1277,16 +1371,16 @@ Navi::eventFilter(QObject *obj, QEvent *event)
 void
 Navi::open()
 {
-    const QModelIndex index = m_view->currentIndex();
+    const QModelIndex index = tableView()->currentIndex();
     if (!index.isValid())
         return;
 
-    const Entry *entry = m_model->entry(index);
+    const Entry *entry = model()->entry(index);
     if (!entry)
         return;
 
     QDesktopServices::openUrl(
-        QUrl::fromLocalFile(QDir(m_model->path()).filePath(entry->name)));
+        QUrl::fromLocalFile(QDir(model()->path()).filePath(entry->name)));
 }
 
 void
@@ -1297,7 +1391,22 @@ Navi::onTabCloseRequested(int index)
     if (!widget)
         return;
 
+    // Always keep one file view open
+    if (qobject_cast<View *>(widget) && views().size() <= 1)
+        return;
+
+    // Drop this tab's marks from the mark list
+    if (auto *closing = qobject_cast<View *>(widget))
+        for (const QString &mark : closing->model()->marks())
+            m_markList->removeMark(mark);
+
     m_tabWidget->removeTab(index);
+
+    if (widget == m_activeView)
+    {
+        const auto remaining = views();
+        m_activeView         = remaining.isEmpty() ? nullptr : remaining.first();
+    }
 
     // The mark list is a member that is shown again later: keep it alive
     // (deleting it would leave m_markList dangling)
@@ -1310,15 +1419,15 @@ Navi::onTabCloseRequested(int index)
 void
 Navi::trash()
 {
-    auto markedFiles = m_model->marks();
+    auto markedFiles = model()->marks();
     if (markedFiles.isEmpty())
     {
-        const QModelIndex cur = m_view->currentIndex();
+        const QModelIndex cur = tableView()->currentIndex();
         if (!cur.isValid())
             return;
-        markedFiles << QDir(m_model->path())
+        markedFiles << QDir(model()->path())
                            .filePath(
-                               m_model->data(cur, Model::NameRole).toString());
+                               model()->data(cur, Model::NameRole).toString());
     }
 
     QMessageBox::StandardButton reply = QMessageBox::question(
@@ -1337,7 +1446,7 @@ Navi::trash()
                 failures << QStringLiteral("%1: %2").arg(baseName(srcPath),
                                                          error);
         }
-        m_model->clearMarks();
+        model()->clearMarks();
         reloadKeepCursor();
 
         if (!failures.isEmpty())
@@ -1349,15 +1458,15 @@ Navi::trash()
 void
 Navi::permanentDelete()
 {
-    auto markedFiles = m_model->marks();
+    auto markedFiles = model()->marks();
     if (markedFiles.isEmpty())
     {
-        const QModelIndex cur = m_view->currentIndex();
+        const QModelIndex cur = tableView()->currentIndex();
         if (!cur.isValid())
             return;
-        markedFiles << QDir(m_model->path())
+        markedFiles << QDir(model()->path())
                            .filePath(
-                               m_model->data(cur, Model::NameRole).toString());
+                               model()->data(cur, Model::NameRole).toString());
     }
 
     QMessageBox::StandardButton reply = QMessageBox::question(
@@ -1376,7 +1485,7 @@ Navi::permanentDelete()
                 failures << QStringLiteral("%1: %2").arg(baseName(srcPath),
                                                          error);
         }
-        m_model->clearMarks();
+        model()->clearMarks();
         reloadKeepCursor();
 
         if (!failures.isEmpty())
@@ -1388,14 +1497,14 @@ Navi::permanentDelete()
 void
 Navi::rename()
 {
-    const QModelIndex index = m_view->currentIndex();
+    const QModelIndex index = tableView()->currentIndex();
     if (!index.isValid())
         return;
 
     QInputDialog dialog(this);
     dialog.setWindowTitle("Rename");
     dialog.setLabelText("New name:");
-    dialog.setTextValue(m_model->data(index, Model::NameRole).toString());
+    dialog.setTextValue(model()->data(index, Model::NameRole).toString());
     dialog.setOkButtonText("Rename");
 
     if (dialog.exec() == QDialog::Accepted)
@@ -1405,9 +1514,9 @@ Navi::rename()
             return;
 
         const QString oldPath
-            = QDir(m_model->path())
-                  .filePath(m_model->data(index, Model::NameRole).toString());
-        const QString newPath = QDir(m_model->path()).filePath(newName);
+            = QDir(model()->path())
+                  .filePath(model()->data(index, Model::NameRole).toString());
+        const QString newPath = QDir(model()->path()).filePath(newName);
 
         QString error;
         if (!moveOneFile(oldPath, newPath, [](off_t, off_t) {}, error))
@@ -1425,6 +1534,22 @@ Navi::rename()
 void
 Navi::showFileProperties()
 {
-    PropertiesDialog dialog(m_model->fullPath(m_view->currentIndex()), this);
+    PropertiesDialog dialog(model()->fullPath(tableView()->currentIndex()), this);
     dialog.exec();
+}
+
+void
+Navi::setPath(const QString &path)
+{
+    if (auto *v = currentView())
+        v->setPath(path);
+}
+
+View *
+Navi::currentView() const
+{
+    // The mark list can be the current tab: fall back to the last file view
+    if (auto *v = qobject_cast<View *>(m_tabWidget->currentWidget()))
+        return v;
+    return m_activeView;
 }

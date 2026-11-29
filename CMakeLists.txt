@@ -44,6 +44,7 @@ add_executable(${PROJECT_NAME}
     src/Model.cpp
     src/KeyHandler.cpp
     src/TableView.cpp
+    src/View.cpp
     src/PathBar.cpp
     src/PreviewPanel.cpp
     src/SearchBar.cpp
@@ -55,6 +56,7 @@ add_executable(${PROJECT_NAME}
     src/PropertiesDialog.cpp
 
     include/TableView.hpp
+    include/View.hpp
     include/Model.hpp
     include/KeyHandler.hpp
     include/Navi.hpp

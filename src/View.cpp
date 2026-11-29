@@ -1,0 +1,20 @@
+#include "View.hpp"
+
+#include "TableView.hpp"
+
+#include <QVBoxLayout>
+
+View::View(const Config &config, QWidget *parent)
+    : QWidget(parent), m_config(config)
+{
+    m_model     = new Model(m_config, this);
+    m_tableView = new TableView(this);
+    m_tableView->setModel(m_model);
+    m_tableView->setFocusPolicy(Qt::StrongFocus);
+
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(m_tableView);
+
+    setFocusProxy(m_tableView);
+}
