@@ -119,7 +119,12 @@ Model::data(const QModelIndex &index, int role) const
                        : QVariant();
 
         case Qt::DecorationRole:
-            return iconFor(entry);
+        {
+            if (m_config.showIcons)
+                return iconFor(entry);
+            else
+                return QVariant();
+        }
 
         default:
             return QVariant();

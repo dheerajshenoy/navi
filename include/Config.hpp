@@ -7,8 +7,42 @@ struct Config
         Header = 0,
         Background,
     };
+
+    enum class SortStyle
+    {
+        None = 0,
+        ModifiedTime,
+        BirthTime,
+        Extension,
+        Alphabetical,
+        Natural,
+        Size,
+    };
+
+    bool showIcons       = true;
+    bool showHiddenFiles = false;
+    bool showSymlinks    = false;
+    int scrollOff        = 0;
+
     struct Mark
     {
-        MarkStyle style = MarkStyle::Header;
+        MarkStyle style    = MarkStyle::Header;
+        float moveColor[4] = {0.0f, 255.0f, 0.0f, 1.0f};
+        float copyColor[4] = {255.0f, 255.0f, 0.0f, 1.0f};
     } mark;
+
+    struct Sort
+    {
+        SortStyle style    = SortStyle::None;
+        bool caseSensitive = false;
+        bool reverseOrder  = false;
+    } sort;
+
+    struct Preview
+    {
+        bool wrapText        = true;
+        int maxWidth         = -1;
+        int maxHeight        = -1;
+        int imageRenderDelay = 200; // milliseconds
+    } preview;
 };
