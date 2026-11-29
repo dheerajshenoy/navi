@@ -11,6 +11,7 @@
 #include "TableView.hpp"
 #include "UniqueFd.hpp"
 
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -20,6 +21,8 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QSplitter>
+#include <QStandardPaths>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <dirent.h>
 #include <fcntl.h>
@@ -143,6 +146,66 @@ moveOneFile(const QString &srcPath, const QString &dstPath,
     {
         error = QStringLiteral("copied, but could not remove source: %1")
                     .arg(errnoString(errno));
+        return false;
+    }
+    return true;
+}
+
+// Moves a file to the XDG trash (files/ + info/*.trashinfo) so file managers
+// can list and restore it. Picks a unique name if one is already in the trash.
+bool
+trashOneFile(const QString &srcPath, QString &error)
+{
+    const QFileInfo srcInfo(srcPath);
+    const QString absPath = srcInfo.absoluteFilePath();
+
+    const QString trashRoot
+        = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+          + QStringLiteral("/Trash");
+    const QDir filesDir(trashRoot + QStringLiteral("/files"));
+    const QDir infoDir(trashRoot + QStringLiteral("/info"));
+    if (!QDir().mkpath(filesDir.path()) || !QDir().mkpath(infoDir.path()))
+    {
+        error = QStringLiteral("cannot create trash directory");
+        return false;
+    }
+
+    const QString base = srcInfo.fileName();
+    const QString stamp
+        = QDateTime::currentDateTime().toString(Qt::ISODate); // yyyy-MM-ddThh:mm:ss
+    const QByteArray infoText
+        = "[Trash Info]\nPath="
+          + QUrl::toPercentEncoding(absPath, "/") + "\nDeletionDate="
+          + stamp.toUtf8() + "\n";
+
+    // Reserve a unique name by atomically creating its .trashinfo file
+    QString name;
+    QString infoPath;
+    for (int i = 0; i < 10000; ++i)
+    {
+        name = i == 0 ? base : QStringLiteral("%1.%2").arg(base).arg(i);
+        if (QFileInfo::exists(filesDir.filePath(name)))
+            continue;
+        infoPath = infoDir.filePath(name + QStringLiteral(".trashinfo"));
+        QFile f(infoPath);
+        if (f.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+        {
+            f.write(infoText);
+            f.close();
+            break;
+        }
+        infoPath.clear();
+    }
+    if (infoPath.isEmpty())
+    {
+        error = QStringLiteral("cannot reserve a trash name");
+        return false;
+    }
+
+    if (!moveOneFile(absPath, filesDir.filePath(name), [](off_t, off_t) {},
+                     error))
+    {
+        QFile::remove(infoPath);
         return false;
     }
     return true;
@@ -704,6 +767,7 @@ Navi::paste()
 
         case Operation::Move:
             moveOperation();
+            break;
 
         default:
             break;
@@ -762,9 +826,7 @@ Navi::moveOperation()
     reloadKeepCursor();
 
     if (!failures.isEmpty())
-        qWarning().noquote() << "Copy failed for:\n  " << failures.join("\n  ");
-
-    m_model->clearMarks();
+        qWarning().noquote() << "Move failed for:\n  " << failures.join("\n  ");
 }
 
 void
@@ -980,13 +1042,14 @@ Navi::trash()
 {
     auto markedFiles = m_model->marks();
     if (markedFiles.isEmpty())
-        markedFiles << m_model->path()
-                           + m_model
-                                 ->data(m_view->currentIndex(),
-                                        Model::Roles::NameRole)
-                                 .toString();
-
-    qDebug() << "Marked files to trash:" << markedFiles;
+    {
+        const QModelIndex cur = m_view->currentIndex();
+        if (!cur.isValid())
+            return;
+        markedFiles << QDir(m_model->path())
+                           .filePath(m_model->data(cur, Model::NameRole)
+                                         .toString());
+    }
 
     QMessageBox::StandardButton reply = QMessageBox::question(
         this, "Confirm Trash",
@@ -996,18 +1059,20 @@ Navi::trash()
 
     if (reply == QMessageBox::Yes)
     {
-        QDir dstDir = QDir::homePath() + "/.local/share/Trash/files";
         QStringList failures;
         for (const QString &srcPath : markedFiles)
         {
-            const QString name    = QFileInfo(srcPath).fileName();
-            const QString dstPath = dstDir.filePath(name);
             QString error;
-            if (!moveOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
-                failures << QStringLiteral("%1: %2").arg(name, error);
+            if (!trashOneFile(srcPath, error))
+                failures << QStringLiteral("%1: %2")
+                                .arg(QFileInfo(srcPath).fileName(), error);
         }
         m_model->clearMarks();
         reloadKeepCursor();
+
+        if (!failures.isEmpty())
+            qWarning().noquote()
+                << "Trash failed for:\n  " << failures.join("\n  ");
     }
 }
 
