@@ -10,8 +10,8 @@
     - [x] Mark
     - [x] Copy
     - [x] Paste
-    - [ ] Trash
-    - [ ] Delete
+    - [x] Trash
+    - [x] Delete
 - [x] Search
 - [x] Statusbar
 - StatusBar Modules

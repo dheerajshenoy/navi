@@ -9,7 +9,8 @@ extern "C"
 #include <QColor>
 #include <QtConcurrent/QtConcurrent>
 
-Model::Model(QObject *parent) : QAbstractItemModel(parent)
+Model::Model(const Config &config, QObject *parent)
+    : m_config(config), QAbstractItemModel(parent)
 {
     m_futureWatcher   = new QFutureWatcher<std::vector<Entry>>(this);
     m_metadataWatcher = new QFutureWatcher<std::vector<Entry>>(this);
@@ -88,13 +89,41 @@ Model::data(const QModelIndex &index, int role) const
             return m_markedHere.contains(entry.name);
 
         case Qt::BackgroundRole:
-            return m_markedHere.contains(entry.name)
+            return m_config.mark.style == Config::MarkStyle::Background
+                           && m_markedHere.contains(entry.name)
                        ? QVariant(QColor(0, 0, 255, 50))
                        : QVariant();
 
         default:
             return QVariant();
     }
+}
+
+QVariant
+Model::headerData(int section, Qt::Orientation orientation, int role) const
+{
+    if (orientation != Qt::Vertical || section < 0
+        || section >= int(m_entries.size()))
+        return QAbstractItemModel::headerData(section, orientation, role);
+
+    // Mark style "header": tint the row-number cell instead of the row
+    if (role == Qt::BackgroundRole
+        && m_config.mark.style == Config::MarkStyle::Header
+        && m_markedHere.contains(m_entries[section].name))
+        return QColor(0, 0, 255, 50);
+
+    if (role == Qt::DisplayRole)
+        return section + 1;
+
+    return QAbstractItemModel::headerData(section, orientation, role);
+}
+
+void
+Model::emitMarkChanged(int row)
+{
+    const QModelIndex idx = index(row, 0);
+    emit dataChanged(idx, idx, {MarkedRole, Qt::BackgroundRole});
+    emit headerDataChanged(Qt::Vertical, row, row);
 }
 
 void
@@ -328,7 +357,30 @@ Model::toggleMark(const QModelIndex &index)
         emit markAdded(markKey(name));
     }
 
-    emit dataChanged(index, index, {MarkedRole, Qt::BackgroundRole});
+    emitMarkChanged(row);
+}
+
+void
+Model::toggleMarkReverse()
+{
+    for (int row = 0; row < m_entries.size(); ++row)
+    {
+        const QString &name = m_entries[row].name;
+        if (m_markedHere.contains(name))
+        {
+            m_markedHere.remove(name);
+            m_marks.remove(markKey(name));
+            emit markRemoved(markKey(name));
+        }
+        else
+        {
+            m_markedHere.insert(name);
+            m_marks.insert(markKey(name));
+            emit markAdded(markKey(name));
+        }
+
+        emitMarkChanged(row);
+    }
 }
 
 void
@@ -351,6 +403,5 @@ Model::removeMark(const QString &path)
     m_markedHere.remove(name);
     const int row = rowOf(name);
     if (row >= 0)
-        emit dataChanged(index(row, 0), index(row, 0),
-                         {MarkedRole, Qt::BackgroundRole});
+        emitMarkChanged(row);
 }

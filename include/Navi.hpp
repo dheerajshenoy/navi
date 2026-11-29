@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Config.hpp"
 #include "argparse.hpp"
 
 #include <QMainWindow>
@@ -96,4 +97,6 @@ private:
     // count == 0 means no numeric prefix was typed
     std::unordered_map<QString, std::function<void(int count)>> m_commandMap;
     Operation m_pendingOp = Operation::None;
+
+    Config m_config;
 };

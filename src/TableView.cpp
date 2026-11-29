@@ -5,6 +5,7 @@
 TableView::TableView(QWidget *parent) : QTableView(parent)
 {
     this->horizontalHeader()->setStretchLastSection(true);
+    verticalHeader()->setMinimumWidth(40);
     setFrameShape(QFrame::NoFrame);
     setFrameShadow(QFrame::Plain);
 }

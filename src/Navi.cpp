@@ -170,13 +170,12 @@ trashOneFile(const QString &srcPath, QString &error)
         return false;
     }
 
-    const QString base = srcInfo.fileName();
-    const QString stamp
-        = QDateTime::currentDateTime().toString(Qt::ISODate); // yyyy-MM-ddThh:mm:ss
+    const QString base  = srcInfo.fileName();
+    const QString stamp = QDateTime::currentDateTime().toString(
+        Qt::ISODate); // yyyy-MM-ddThh:mm:ss
     const QByteArray infoText
-        = "[Trash Info]\nPath="
-          + QUrl::toPercentEncoding(absPath, "/") + "\nDeletionDate="
-          + stamp.toUtf8() + "\n";
+        = "[Trash Info]\nPath=" + QUrl::toPercentEncoding(absPath, "/")
+          + "\nDeletionDate=" + stamp.toUtf8() + "\n";
 
     // Reserve a unique name by atomically creating its .trashinfo file
     QString name;
@@ -268,7 +267,7 @@ Navi::initUI()
     widget->setLayout(layout);
     setCentralWidget(widget);
 
-    m_model = new Model(this);
+    m_model = new Model(m_config, this);
 
     if (!m_initialPath.isEmpty())
         m_model->setPath(m_initialPath, "");
@@ -442,6 +441,7 @@ Navi::initShortcuts()
     });
 
     m_keys->bind("<Space>", "toggle_mark");
+    m_keys->bind("<S-Space>", "toggle_reverse_mark");
     m_keys->bind("h", "goto_parent");
     m_keys->bind("j", "highlight_next");
     m_keys->bind("k", "highlight_prev");
@@ -839,6 +839,12 @@ Navi::initCommandMap()
         highlightNext();
     };
 
+    m_commandMap["toggle_reverse_mark"] = [this](int count)
+    {
+        (void)count;
+        m_model->toggleMarkReverse();
+    };
+
     m_commandMap["goto_parent"] = [this](int count)
     {
         (void)count;
@@ -1047,8 +1053,8 @@ Navi::trash()
         if (!cur.isValid())
             return;
         markedFiles << QDir(m_model->path())
-                           .filePath(m_model->data(cur, Model::NameRole)
-                                         .toString());
+                           .filePath(
+                               m_model->data(cur, Model::NameRole).toString());
     }
 
     QMessageBox::StandardButton reply = QMessageBox::question(
@@ -1064,8 +1070,8 @@ Navi::trash()
         {
             QString error;
             if (!trashOneFile(srcPath, error))
-                failures << QStringLiteral("%1: %2")
-                                .arg(QFileInfo(srcPath).fileName(), error);
+                failures << QStringLiteral("%1: %2").arg(
+                    QFileInfo(srcPath).fileName(), error);
         }
         m_model->clearMarks();
         reloadKeepCursor();

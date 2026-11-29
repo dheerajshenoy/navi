@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Config.hpp"
 #include "Entry.hpp"
 
 #include <QAbstractItemModel>
@@ -19,7 +20,7 @@ public:
         MarkedRole = Qt::UserRole + 4,
     };
 
-    Model(QObject *parent = nullptr);
+    Model(const Config &config, QObject *parent = nullptr);
     ~Model();
 
     const QString &path() const
@@ -38,6 +39,8 @@ public:
     int columnCount(const QModelIndex &parent = QModelIndex()) const override;
     QVariant data(const QModelIndex &index,
                   int role = Qt::DisplayRole) const override;
+    QVariant headerData(int section, Qt::Orientation orientation,
+                        int role = Qt::DisplayRole) const override;
 
     int rowOf(const QString &name) const;
 
@@ -53,6 +56,7 @@ public:
     }
 
     void toggleMark(const QModelIndex &index);
+    void toggleMarkReverse();
 
     QStringList marks() const
     {
@@ -92,6 +96,7 @@ private:
     void onEntriesLoaded();
     void rebuildVisibleEntries();
     QString markKey(const QString &name) const;
+    void emitMarkChanged(int row);
 
 private:
     QString m_path;
@@ -104,4 +109,5 @@ private:
     std::atomic<int> m_metadataGen = 0;
     QSet<QString> m_marks;      // absolute paths, kept across directories
     QSet<QString> m_markedHere; // plain names marked in m_path (for data())
+    const Config &m_config;
 };
