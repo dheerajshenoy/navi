@@ -125,7 +125,7 @@ PreviewPanel::loadImageThumbnailAsync(const QString &path)
         if (size.isValid() && (size.width() > maxDim || size.height() > maxDim))
         {
             size.scale(maxDim, maxDim, Qt::KeepAspectRatio);
-            reader.setScaledSize(size); // decode at reduced size
+            reader.setScaledSize(size);
         }
         return reader.read();
     }));
@@ -209,7 +209,7 @@ PreviewPanel::setPath(const QString &path)
         }
 
         m_textEdit->setPlainText(QString::fromUtf8(
-            file.read(64 * 1024))); // Read first 64KB of text file
+            file.read(64 * 1024)));
         setCurrentWidget(m_textEdit);
         file.close();
     }
@@ -231,7 +231,6 @@ PreviewPanel::setPath(const QString &path)
 #endif
     else
     {
-        // Unsupported file type, clear the preview
         showFileInfo();
     }
 }

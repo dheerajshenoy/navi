@@ -35,7 +35,6 @@ public:
         m_model->setPath(path);
     }
 
-    // Interactive commands
     void gotoParent();
     void gotoChild(QModelIndex index = QModelIndex());
     void highlightNext();

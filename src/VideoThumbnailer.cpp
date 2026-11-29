@@ -53,7 +53,6 @@ QImage
 videoThumbnail(const QString &path, int targetWidth)
 {
 #ifdef NAVI_HAS_FFMPEG
-    // 1. Open container
     AVFormatContext *raw = nullptr;
     if (avformat_open_input(&raw, QFile::encodeName(path).constData(), nullptr,
                             nullptr)
@@ -63,7 +62,6 @@ videoThumbnail(const QString &path, int targetWidth)
     if (avformat_find_stream_info(fmt.get(), nullptr) < 0)
         return {};
 
-    // 2. Find video stream + decoder
     const AVCodec *codec = nullptr;
     const int si
         = av_find_best_stream(fmt.get(), AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
@@ -80,7 +78,7 @@ videoThumbnail(const QString &path, int targetWidth)
     if (avcodec_open2(dec.get(), codec, nullptr) < 0)
         return {};
 
-    // 3. Seek to ~10% (skips black intros)
+    // Seek to ~10% (skips black intros)
     if (fmt->duration > 0)
     {
         const int64_t ts = fmt->duration / 10; // AV_TIME_BASE units
@@ -88,7 +86,6 @@ videoThumbnail(const QString &path, int targetWidth)
             avcodec_flush_buffers(dec.get());
     }
 
-    // 4. Decode the first frame after the seek point
     std::unique_ptr<AVPacket, PacketFree> pkt(av_packet_alloc());
     std::unique_ptr<AVFrame, FrameFree> frame(av_frame_alloc());
     bool got = false;
@@ -107,7 +104,6 @@ videoThumbnail(const QString &path, int targetWidth)
     if (!got)
         return {};
 
-    // 5. Scale + convert to RGB straight into a QImage
     const int w = frame->width, h = frame->height;
     const int tw = std::min(targetWidth, w);
     const int th = std::max(1, int(int64_t(h) * tw / w));

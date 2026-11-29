@@ -22,7 +22,6 @@ MarkList::initUI()
 void
 MarkList::initConnections()
 {
-    // Enter or double-click: go to the file
     connect(m_listWidget, &QListWidget::itemActivated, this,
             [this](QListWidgetItem *item)
     {

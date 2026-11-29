@@ -304,7 +304,7 @@ Navi::initConnections()
         if (!idx.isValid()) // not found (e.g. hidden) or nothing pending
             idx = m_model->index(0, 0);
         if (!idx.isValid())
-            return; // nothing visible to select
+            return;
         m_view->setCurrentIndex(idx);
         m_view->scrollTo(idx, QAbstractItemView::PositionAtCenter);
     });
@@ -917,7 +917,6 @@ Navi::initCommandMap()
 
     m_commandMap["goto_last"] = [this](int count)
     {
-        // [count]G goes to line count, like vim
         if (count > 0)
             gotoRow(count - 1);
         else
@@ -926,7 +925,6 @@ Navi::initCommandMap()
 
     m_commandMap["goto_first"] = [this](int count)
     {
-        // [count]gg goes to line count, like vim
         gotoRow(count > 0 ? count - 1 : 0);
     };
 
@@ -1045,7 +1043,7 @@ Navi::eventFilter(QObject *obj, QEvent *event)
         if (event->type() == QEvent::KeyPress)
         {
             if (m_keys->handleKeyPress(static_cast<QKeyEvent *>(event)))
-                return true; // consume the event
+                return true;
         }
         else if (event->type() == QEvent::FocusOut)
         {
@@ -1067,9 +1065,6 @@ Navi::open()
     if (!entry)
         return;
 
-    // if (entry->type == DT_DIR)
-    //     gotoChild(index);
-    // else
     QDesktopServices::openUrl(
         QUrl::fromLocalFile(m_model->path() + "/" + entry->name));
 }

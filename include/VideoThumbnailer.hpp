@@ -1,4 +1,3 @@
-// VideoThumbnailer.hpp
 #pragma once
 #include <QImage>
 #include <QString>

@@ -35,7 +35,6 @@ PathBar::initConnections()
 {
     connect(m_pathEdit, &QLineEdit::returnPressed, this, [this]()
     {
-        // Remove focus
         m_pathEdit->clearFocus();
         emit pathRequested(m_pathEdit->text());
     });

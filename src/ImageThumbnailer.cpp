@@ -1,4 +1,3 @@
-// ImageThumbnailer.cpp
 #include "ImageThumbnailer.hpp"
 
 #include <Magick++.h>
@@ -23,7 +22,7 @@ imageThumbnail(const QString &path, int targetSize)
 
         img.read(std::string(QFile::encodeName(path).constData()));
 
-        img.autoOrient(); // respect EXIF rotation
+        img.autoOrient();
 
         Magick::Geometry geo(targetSize, targetSize);
         geo.greater(true);  // only shrink, never upscale

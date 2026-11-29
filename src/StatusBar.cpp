@@ -66,7 +66,7 @@ StatusBar::addColumn(const QString &widestText, Qt::Alignment align)
     auto *sep = new QFrame(this);
     sep->setFrameShape(QFrame::VLine);
     sep->setFrameShadow(QFrame::Plain);
-    sep->setEnabled(false); // dimmed
+    sep->setEnabled(false);
     addPermanentWidget(sep);
 
     auto *label = new QLabel(this);

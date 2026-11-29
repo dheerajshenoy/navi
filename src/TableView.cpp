@@ -64,14 +64,12 @@ TableView::scrollHalfPage(int direction)
     bar->setValue(bar->value() + direction * step);
 }
 
-// C-d
 void
 TableView::pageDown()
 {
     scrollHalfPage(1);
 }
 
-// C-u
 void
 TableView::pageUp()
 {

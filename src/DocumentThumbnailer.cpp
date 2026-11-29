@@ -1,4 +1,3 @@
-// DocumentThumbnailer.cpp
 #include "DocumentThumbnailer.hpp"
 
 #include <QDebug>

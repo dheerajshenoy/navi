@@ -41,7 +41,6 @@ ImageWidget::paintEvent(QPaintEvent *event)
         m_cacheSize = target;
     }
 
-    // Center the (logical-size) pixmap in the widget
     const QSizeF s = m_cache.deviceIndependentSize();
     QPainter painter(this);
     painter.drawPixmap(
