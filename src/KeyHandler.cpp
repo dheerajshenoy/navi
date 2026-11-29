@@ -198,7 +198,8 @@ KeyHandler::parse(const QString &keys)
 }
 
 bool
-KeyHandler::bind(const QString &keys, const QString &command)
+KeyHandler::bind(const QString &keys, const QString &command,
+                 const QString &args)
 {
     const QStringList tokens = parse(keys);
     if (tokens.isEmpty())
@@ -213,6 +214,7 @@ KeyHandler::bind(const QString &keys, const QString &command)
         node = child.get();
     }
     node->command = command;
+    node->args    = args;
     return true;
 }
 
@@ -229,9 +231,10 @@ KeyHandler::fire()
 {
     const QString command = m_node->command;
     const int count       = m_count.toInt();
+    const QString args    = m_node->args;
     reset();
     if (m_dispatcher && !command.isEmpty())
-        m_dispatcher(command, count);
+        m_dispatcher(command, count, args);
 }
 
 void

@@ -27,7 +27,8 @@ class QKeyEvent;
 class KeyHandler : public QObject
 {
 public:
-    using Dispatcher = std::function<void(const QString &command, int count)>;
+    using Dispatcher = std::function<void(const QString &command, int count,
+                                          const QString &args)>;
 
     explicit KeyHandler(QObject *parent = nullptr);
 
@@ -42,7 +43,8 @@ public:
     }
 
     // Returns false if `keys` could not be parsed.
-    bool bind(const QString &keys, const QString &command);
+    bool bind(const QString &keys, const QString &command,
+              const QString &args = QString());
 
     // Returns true if the event was consumed.
     bool handleKeyPress(const QKeyEvent *event);
@@ -54,6 +56,7 @@ private:
     struct Node
     {
         QString command;
+        QString args;
         std::map<QString, std::unique_ptr<Node>> children;
     };
 

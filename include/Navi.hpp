@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Config.hpp"
+#include "Operation.hpp"
 #include "argparse.hpp"
 
 #include <QMainWindow>
@@ -22,13 +23,6 @@ class Navi : public QMainWindow
 {
 public:
     Navi(const argparse::ArgumentParser &parser, QWidget *parent = nullptr);
-
-    enum class Operation
-    {
-        None = 0,
-        Copy,
-        Move,
-    };
 
     bool visualSelectionMode() const
     {
@@ -106,7 +100,9 @@ private:
 
     KeyHandler *m_keys = nullptr;
     // count == 0 means no numeric prefix was typed
-    std::unordered_map<QString, std::function<void(int count)>> m_commandMap;
+    std::unordered_map<QString,
+                       std::function<void(int count, const QString &args)>>
+        m_commandMap;
     Operation m_pendingOp = Operation::None;
 
     Config m_config;

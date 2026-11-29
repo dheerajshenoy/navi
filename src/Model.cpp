@@ -6,7 +6,6 @@ extern "C"
 #include <sys/stat.h>
 }
 
-#include <QColor>
 #include <QtConcurrent/QtConcurrent>
 
 Model::Model(const Config &config, QObject *parent)
@@ -91,7 +90,7 @@ Model::data(const QModelIndex &index, int role) const
         case Qt::BackgroundRole:
             return m_config.mark.style == Config::MarkStyle::Background
                            && m_markedHere.contains(entry.name)
-                       ? QVariant(QColor(0, 0, 255, 50))
+                       ? QVariant(m_markColor)
                        : QVariant();
 
         default:
@@ -110,7 +109,7 @@ Model::headerData(int section, Qt::Orientation orientation, int role) const
     if (role == Qt::BackgroundRole
         && m_config.mark.style == Config::MarkStyle::Header
         && m_markedHere.contains(m_entries[section].name))
-        return QColor(0, 0, 255, 50);
+        return m_markColor;
 
     if (role == Qt::DisplayRole)
         return section + 1;
@@ -133,11 +132,12 @@ Model::setPath(const QString &path, const QString &select)
     beginResetModel();
     m_allEntries.clear();
     m_entries.clear();
-    m_path = path;
+    // Collapse "//", trailing slashes and "." / ".." in typed paths
+    m_path = path.isEmpty() ? path : QDir::cleanPath(path);
     endResetModel();
 
     m_pendingSelect = select;
-    asyncLoadEntries(path);
+    asyncLoadEntries(m_path);
 }
 
 void
@@ -436,4 +436,14 @@ Model::clearMarks()
             emitMarkChanged(row);
         }
     }
+}
+
+void
+Model::setMarkOperation(Operation op)
+{
+    m_markOp    = op;
+    m_markColor = OperationNames.at(op);
+
+    for (int row = 0; row < m_entries.size(); ++row)
+        emitMarkChanged(row);
 }

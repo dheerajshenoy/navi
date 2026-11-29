@@ -11,6 +11,7 @@
 #include "TableView.hpp"
 #include "UniqueFd.hpp"
 
+#include <QApplication>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -222,7 +223,9 @@ Navi::Navi(const argparse::ArgumentParser &parser, QWidget *parent)
     initCommandMap();
     initShortcuts();
 
-    m_view->installEventFilter(this);
+    // Application-wide so Alt bindings (tab switching) also work while another
+    // tab, such as the mark list, has the focus
+    qApp->installEventFilter(this);
 }
 
 void
@@ -313,7 +316,17 @@ Navi::initConnections()
     connect(m_model, &Model::dataChanged, this, &Navi::refreshStatusBar);
 
     connect(m_pathBar, &PathBar::pathRequested, this,
-            [this](const QString &path) { m_model->setPath(path); });
+            [this](const QString &path)
+    {
+        m_model->setPath(path);
+        focusView();
+    });
+
+    connect(m_pathBar, &PathBar::cancelled, this, [this]()
+    {
+        m_pathBar->setPath(m_model->path());
+        focusView();
+    });
 
     connect(m_view, &TableView::currentIndexChanged, this,
             &Navi::handleCurrentIndexChanged);
@@ -372,7 +385,7 @@ Navi::initConnections()
         // std::function that then throws when called
         auto it = m_commandMap.find(text);
         if (it != m_commandMap.end())
-            it->second(0); // 0 = no count
+            it->second(0, QString()); // 0 = no count
     });
 
     // Esc: close the bar and give the keyboard back to the file list
@@ -436,13 +449,19 @@ void
 Navi::initShortcuts()
 {
     m_keys = new KeyHandler(this);
-    m_keys->setDispatcher([this](const QString &cmd, int count)
+    m_keys->setDispatcher(
+        [this](const QString &cmd, int count, const QString &args)
     {
         auto it = m_commandMap.find(cmd);
         if (it != m_commandMap.end())
-            it->second(count);
+            it->second(count, args);
     });
 
+    for (int i = 1; i <= 9; ++i)
+        m_keys->bind("<A-" + QString::number(i) + ">", "goto_tab",
+                     QString::number(i));
+
+    m_keys->bind("<C-w>", "close_tab");
     m_keys->bind("<C-a>", "mark_all");
     m_keys->bind("<Esc>", "clear_marks");
     m_keys->bind("v", "visual_selection_mode");
@@ -467,6 +486,7 @@ Navi::initShortcuts()
     m_keys->bind(".", "toggle_hidden");
     m_keys->bind("o", "open");
     m_keys->bind("y", "copy");
+    m_keys->bind("x", "move");
     m_keys->bind("p", "paste");
     m_keys->bind("d", "trash");
     m_keys->bind("D", "delete");
@@ -628,9 +648,9 @@ Navi::handleCurrentIndexChanged(const QModelIndex &current,
         return;
     }
 
-    m_previewPanel->setPath(
-        m_model->path() + "/"
-        + m_model->data(current, Model::NameRole).toString());
+    m_previewPanel->setPath(QDir(m_model->path())
+                                .filePath(m_model->data(current, Model::NameRole)
+                                              .toString()));
 
     m_statusBar->setEntry(m_model->entry(current));
 
@@ -865,25 +885,39 @@ Navi::moveOperation()
 void
 Navi::initCommandMap()
 {
-    m_commandMap["visual_selection_mode"] = [this](int count)
+    m_commandMap["goto_tab"] = [this](int, const QString &tabn)
+    {
+        const int tab = tabn.toInt() - 1;
+        if (tab >= 0 && tab < m_tabWidget->count())
+            m_tabWidget->setCurrentIndex(tab);
+    };
+
+    m_commandMap["close_tab"] = [this](int, const QString &)
+    {
+        const int tab = m_tabWidget->currentIndex();
+        if (tab >= 0 && tab < m_tabWidget->count())
+            m_tabWidget->tabCloseRequested(tab);
+    };
+
+    m_commandMap["visual_selection_mode"] = [this](int count, const QString &)
     {
         (void)count;
         m_visualSelectionMode = !m_visualSelectionMode;
     };
 
-    m_commandMap["mark_all"] = [this](int count)
+    m_commandMap["mark_all"] = [this](int count, const QString &)
     {
         (void)count;
         m_model->markAll();
     };
 
-    m_commandMap["clear_marks"] = [this](int count)
+    m_commandMap["clear_marks"] = [this](int count, const QString &)
     {
         (void)count;
         m_model->clearMarks();
     };
 
-    m_commandMap["clear_search"] = [this](int count)
+    m_commandMap["clear_search"] = [this](int count, const QString &)
     {
         (void)count;
         m_searchMatchIndexes.clear();
@@ -891,63 +925,63 @@ Navi::initCommandMap()
         m_statusBar->setSearchMatchCount(0, 0);
     };
 
-    m_commandMap["centerscreen"] = [this](int count)
+    m_commandMap["centerscreen"] = [this](int count, const QString &)
     {
         (void)count;
         m_view->scrollTo(m_view->currentIndex(),
                          QAbstractItemView::PositionAtCenter);
     };
 
-    m_commandMap["page_down"] = [this](int count)
+    m_commandMap["page_down"] = [this](int count, const QString &)
     {
         (void)count;
         m_view->pageDown();
     };
 
-    m_commandMap["page_up"] = [this](int count)
+    m_commandMap["page_up"] = [this](int count, const QString &)
     {
         (void)count;
         m_view->pageUp();
     };
 
-    m_commandMap["toggle_mark"] = [this](int count)
+    m_commandMap["toggle_mark"] = [this](int count, const QString &)
     {
         (void)count;
         m_model->toggleMark(m_view->currentIndex());
         highlightNext();
     };
 
-    m_commandMap["toggle_reverse_mark"] = [this](int count)
+    m_commandMap["toggle_reverse_mark"] = [this](int count, const QString &)
     {
         (void)count;
         m_model->toggleMarkReverse();
     };
 
-    m_commandMap["goto_parent"] = [this](int count)
+    m_commandMap["goto_parent"] = [this](int count, const QString &)
     {
         (void)count;
         gotoParent();
     };
 
-    m_commandMap["goto_child"] = [this](int count)
+    m_commandMap["goto_child"] = [this](int count, const QString &)
     {
         (void)count;
         gotoChild(m_view->currentIndex());
     };
 
-    m_commandMap["highlight_next"] = [this](int count)
+    m_commandMap["highlight_next"] = [this](int count, const QString &)
     {
         for (int i = 0; i < qMax(1, count); ++i)
             highlightNext();
     };
 
-    m_commandMap["highlight_prev"] = [this](int count)
+    m_commandMap["highlight_prev"] = [this](int count, const QString &)
     {
         for (int i = 0; i < qMax(1, count); ++i)
             highlightPrev();
     };
 
-    m_commandMap["goto_last"] = [this](int count)
+    m_commandMap["goto_last"] = [this](int count, const QString &)
     {
         if (count > 0)
             gotoRow(count - 1);
@@ -955,76 +989,76 @@ Navi::initCommandMap()
             gotoLastEntry();
     };
 
-    m_commandMap["goto_first"] = [this](int count)
+    m_commandMap["goto_first"] = [this](int count, const QString &)
     {
         gotoRow(count > 0 ? count - 1 : 0);
     };
 
-    m_commandMap["search"] = [this](int count)
+    m_commandMap["search"] = [this](int count, const QString &)
     {
         (void)count;
         onSearchRequested();
     };
 
-    m_commandMap["search_backward"] = [this](int count)
+    m_commandMap["search_backward"] = [this](int count, const QString &)
     {
         (void)count;
         onSearchRequested(true);
     };
 
-    m_commandMap["command"] = [this](int count)
+    m_commandMap["command"] = [this](int count, const QString &)
     {
         (void)count;
         onCommandRequested();
     };
 
-    m_commandMap["shell_command"] = [this](int count)
+    m_commandMap["shell_command"] = [this](int count, const QString &)
     {
         (void)count;
         onCommandRequested(true);
     };
 
-    m_commandMap["search_next"] = [this](int count)
+    m_commandMap["search_next"] = [this](int count, const QString &)
     {
         searchMatchNext(count);
     };
 
-    m_commandMap["search_prev"] = [this](int count)
+    m_commandMap["search_prev"] = [this](int count, const QString &)
     {
         searchMatchPrev(count);
     };
 
-    m_commandMap["toggle_hidden"] = [this](int count)
+    m_commandMap["toggle_hidden"] = [this](int count, const QString &)
     {
         (void)count;
         toggleHidden();
     };
 
-    m_commandMap["focus_pathbar"] = [this](int count)
+    m_commandMap["focus_pathbar"] = [this](int count, const QString &)
     {
         (void)count;
-        m_pathBar->setFocus();
+        m_pathBar->focusEdit();
     };
 
-    m_commandMap["quit"] = [this](int count)
+    m_commandMap["quit"] = [this](int count, const QString &)
     {
         (void)count;
         close();
     };
 
-    m_commandMap["open"] = [this](int count)
+    m_commandMap["open"] = [this](int count, const QString &)
     {
         (void)count;
         open();
     };
 
-    m_commandMap["refresh"] = [this](int count)
+    m_commandMap["refresh"] = [this](int count, const QString &)
     {
         (void)count;
         reloadKeepCursor();
     };
 
-    m_commandMap["mark_list"] = [this](int count)
+    m_commandMap["marks"] = [this](int count, const QString &)
     {
         (void)count;
 
@@ -1036,31 +1070,33 @@ Navi::initCommandMap()
         m_markList->show(); // hidden when its tab was closed
     };
 
-    m_commandMap["move"] = [this](int count)
+    m_commandMap["move"] = [this](int count, const QString &)
     {
         (void)count;
         m_pendingOp = Operation::Move;
+        m_model->setMarkOperation(Operation::Move);
     };
 
-    m_commandMap["copy"] = [this](int count)
+    m_commandMap["copy"] = [this](int count, const QString &)
     {
         (void)count;
         m_pendingOp = Operation::Copy;
+        m_model->setMarkOperation(Operation::Copy);
     };
 
-    m_commandMap["paste"] = [this](int count)
+    m_commandMap["paste"] = [this](int count, const QString &)
     {
         (void)count;
         paste();
     };
 
-    m_commandMap["trash"] = [this](int count)
+    m_commandMap["trash"] = [this](int count, const QString &)
     {
         (void)count;
         trash();
     };
 
-    m_commandMap["delete"] = [this](int count)
+    m_commandMap["delete"] = [this](int count, const QString &)
     {
         (void)count;
         _delete();
@@ -1082,6 +1118,15 @@ Navi::eventFilter(QObject *obj, QEvent *event)
             m_keys->reset(); // don't carry a half-typed sequence elsewhere
         }
     }
+    else if (event->type() == QEvent::KeyPress)
+    {
+        auto *keyEvent = static_cast<QKeyEvent *>(event);
+        auto *widget   = qobject_cast<QWidget *>(obj);
+        if ((keyEvent->modifiers() & Qt::AltModifier) && widget
+            && isAncestorOf(widget) && !qobject_cast<QLineEdit *>(widget)
+            && m_keys->handleKeyPress(keyEvent))
+            return true;
+    }
 
     return QMainWindow::eventFilter(obj, event);
 }
@@ -1098,15 +1143,12 @@ Navi::open()
         return;
 
     QDesktopServices::openUrl(
-        QUrl::fromLocalFile(m_model->path() + "/" + entry->name));
+        QUrl::fromLocalFile(QDir(m_model->path()).filePath(entry->name)));
 }
 
 void
 Navi::onTabCloseRequested(int index)
 {
-    // Tab 0 is the file list (view, preview, ...): never closable
-    if (index <= 0)
-        return;
 
     QWidget *widget = m_tabWidget->widget(index);
     if (!widget)

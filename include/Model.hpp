@@ -2,10 +2,17 @@
 
 #include "Config.hpp"
 #include "Entry.hpp"
+#include "Operation.hpp"
 
 #include <QAbstractItemModel>
+#include <QColor>
 #include <QFutureWatcher>
 #include <QSet>
+
+const std::unordered_map<Operation, QColor> OperationNames
+    = {{Operation::Copy, QColor(0, 255, 0, 64)},
+       {Operation::Move, QColor(255, 0, 0, 64)},
+       {Operation::None, QColor(0, 0, 0, 0)}};
 
 class Model : public QAbstractItemModel
 {
@@ -78,8 +85,8 @@ public:
     }
 
     void clearMarks();
-
     void removeMark(const QString &path);
+    void setMarkOperation(Operation op);
 
 signals:
     void dirLoaded();
@@ -108,4 +115,6 @@ private:
     QSet<QString> m_marks;      // absolute paths, kept across directories
     QSet<QString> m_markedHere; // plain names marked in m_path (for data())
     const Config &m_config;
+    Operation m_markOp = Operation::None;
+    QColor m_markColor = QColor(0, 255, 0, 64); // semi-transparent green
 };

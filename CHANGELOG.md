@@ -13,7 +13,7 @@
 - `open` (`o`) and `refresh` commands; `toggle_hidden` bound to `.`.
 - Marking entries (`<Space>` toggles): marks are kept by full path in the model, so they survive reloads and navigating to other folders.
 - Tabs (`TabWidget`; the file list is the permanent first tab) and a `:` command bar that runs named commands.
-- Mark list tab (`:mark_list`): shows all marked paths across folders; Enter/double-click jumps to a file, Delete unmarks it.
+- Mark list tab (`:marks`): shows all marked paths across folders; Enter/double-click jumps to a file, Delete unmarks it.
 - Shell command (`!`): runs the typed command with `sh -c` in the current folder, with `NAVI_FILE`, `NAVI_DIR` and `NAVI_MARKS` set. The result shows in the status bar and the listing reloads with the cursor kept; a trailing `&` starts it detached.
 - Copy (`y`), move (`:move`, no key binding yet) and paste (`p`) of marked files: copy / move arm the operation, `p` applies it to the current folder and clears the marks. Copies use a reflink when possible, else `copy_file_range`; moves use an atomic rename, falling back to copy + remove across filesystems. Existing files are never overwritten; failures are logged. Folders are not supported yet.
 - Trash (`d`) per the XDG trash spec (`files/` + `info/*.trashinfo`, unique names on collision), after a confirmation. Acts on the marks, or on the current entry if nothing is marked. (`D` delete is not implemented yet.)
