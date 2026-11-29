@@ -3,15 +3,18 @@
 ## High Priority
 
 - [ ] Previews
-    - [ ] PDF
-    - [ ] DjVu
+    - [x] PDF
+    - [x] MuPDF documents (EPUB, CBZ, XPS, FB2, MOBI, DOCX/XLSX/PPTX)
+    - [x] DjVu
     - [x] Video Thumbnails
 - [ ] Operations
     - [x] Mark
     - [x] Copy
     - [x] Paste
+    - [x] Move
     - [x] Trash
     - [x] Delete
+- [x] Mark style (row background or vertical header)
 - [x] Search
 - [x] Statusbar
 - StatusBar Modules

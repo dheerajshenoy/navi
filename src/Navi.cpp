@@ -327,7 +327,10 @@ Navi::initConnections()
     connect(m_searchBar, &SearchBar::searchAccepted, this, [this]()
     {
         if (!m_searchBar->text().isEmpty())
-            m_lastSearchText = m_searchBar->text();
+        {
+            m_lastSearchText     = m_searchBar->text();
+            m_lastSearchBackward = m_searchBackward;
+        }
         focusView();
     });
 
@@ -448,6 +451,7 @@ Navi::initShortcuts()
     m_keys->bind("l", "goto_child");
     m_keys->bind("G", "goto_last");
     m_keys->bind("gg", "goto_first");
+    m_keys->bind("?", "search_backward");
     m_keys->bind("/", "search");
     m_keys->bind(":", "command");
     m_keys->bind("!", "shell_command");
@@ -476,13 +480,29 @@ Navi::onSearchTextChanged(const QString &text)
     if (m_searchMatchIndexes.isEmpty())
         return;
 
-    int first = 0;
-    for (int i = 0; i < m_searchMatchIndexes.size(); ++i)
+    // Forward: first match at or after the origin row (wrapping to the top).
+    // Backward: last match at or before it (wrapping to the bottom).
+    int first = m_searchBackward ? m_searchMatchIndexes.size() - 1 : 0;
+    if (m_searchBackward)
     {
-        if (m_searchMatchIndexes.at(i).row() >= m_searchOriginRow)
+        for (int i = m_searchMatchIndexes.size() - 1; i >= 0; --i)
         {
-            first = i;
-            break;
+            if (m_searchMatchIndexes.at(i).row() <= m_searchOriginRow)
+            {
+                first = i;
+                break;
+            }
+        }
+    }
+    else
+    {
+        for (int i = 0; i < m_searchMatchIndexes.size(); ++i)
+        {
+            if (m_searchMatchIndexes.at(i).row() >= m_searchOriginRow)
+            {
+                first = i;
+                break;
+            }
         }
     }
     selectSearchMatch(first);
@@ -507,7 +527,7 @@ Navi::jumpToMatch(int steps)
 
     m_searchMatchIndexes
         = m_model->match(m_model->index(0, 0), Model::NameRole,
-                         m_lastSearchText, -1, Qt::MatchContains);
+                         m_lastSearchText, -1, Qt::MatchRegularExpression);
     const int n = m_searchMatchIndexes.size();
     if (n == 0)
     {
@@ -550,13 +570,16 @@ Navi::jumpToMatch(int steps)
 void
 Navi::searchMatchNext(int count)
 {
-    jumpToMatch(qMax(1, count));
+    // n repeats in the direction of the last search, like vim
+    const int steps = qMax(1, count);
+    jumpToMatch(m_lastSearchBackward ? -steps : steps);
 }
 
 void
 Navi::searchMatchPrev(int count)
 {
-    jumpToMatch(-qMax(1, count));
+    const int steps = qMax(1, count);
+    jumpToMatch(m_lastSearchBackward ? steps : -steps);
 }
 
 void
@@ -629,8 +652,9 @@ Navi::refreshStatusBar()
 }
 
 void
-Navi::onSearchRequested()
+Navi::onSearchRequested(bool backward)
 {
+    m_searchBackward     = backward;
     m_searchCurrentIndex = -1;
     m_searchMatchIndexes.clear();
     m_searchOriginRow
@@ -888,6 +912,12 @@ Navi::initCommandMap()
     {
         (void)count;
         onSearchRequested();
+    };
+
+    m_commandMap["search_backward"] = [this](int count)
+    {
+        (void)count;
+        onSearchRequested(true);
     };
 
     m_commandMap["command"] = [this](int count)

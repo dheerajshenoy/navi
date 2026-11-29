@@ -18,9 +18,42 @@
 #endif
 #include <QLabel>
 #include <QMimeDatabase>
+#include <QSet>
 #include <QTextEdit>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
+
+#ifdef NAVI_HAS_MUPDF
+namespace
+{
+// Document formats MuPDF can open (SVG and plain images are handled by the
+// image branch)
+bool
+isMuPdfDocument(const QString &mime)
+{
+    static const QSet<QString> mimes = {
+        "application/pdf",
+        "application/x-pdf",
+        "application/epub+zip",
+        "application/vnd.comicbook+zip",
+        "application/x-cbz",
+        "application/xps",
+        "application/vnd.ms-xpsdocument",
+        "application/oxps",
+        "application/x-fictionbook",
+        "application/x-fictionbook+xml",
+        "application/x-mobipocket-ebook",
+        "application/x-mobi8-ebook",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml."
+        "document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.presentationml."
+        "presentation",
+    };
+    return mimes.contains(mime);
+}
+} // namespace
+#endif
 
 PreviewPanel::PreviewPanel(QWidget *parent) : QStackedWidget(parent)
 {
@@ -185,7 +218,7 @@ PreviewPanel::setPath(const QString &path)
         loadImageThumbnailAsync(m_path);
     }
 #ifdef NAVI_HAS_MUPDF
-    else if (mimeTypeName.startsWith("application/pdf"))
+    else if (isMuPdfDocument(mimeTypeName))
     {
         loadDocumentThumbnailAsync(m_path);
     }

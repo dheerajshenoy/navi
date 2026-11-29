@@ -59,7 +59,7 @@ private:
     void initShortcuts();
     void handleCurrentIndexChanged(const QModelIndex &current,
                                    const QModelIndex &previous);
-    void onSearchRequested();
+    void onSearchRequested(bool backward = false);
     void onCommandRequested(bool shell = false);
     void runShell(const QString &command);
     void reloadKeepCursor();
@@ -92,6 +92,8 @@ private:
     void gotoRow(int row);
 
     QString m_lastSearchText; // term committed with Enter; used by n / N
+    bool m_searchBackward     = false; // direction of the search being typed
+    bool m_lastSearchBackward = false; // direction of the committed search
 
     KeyHandler *m_keys = nullptr;
     // count == 0 means no numeric prefix was typed
