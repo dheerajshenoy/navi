@@ -1,10 +1,21 @@
 #include "PreviewPanel.hpp"
 
+#ifdef NAVI_HAS_MUPDF
+    #include "DocumentThumbnailer.hpp"
+#endif
+
+#ifdef NAVI_HAS_FFMPEG
+    #include "VideoThumbnailer.hpp"
+#endif
+
 #include "ImageWidget.hpp"
-#include "VideoThumbnailer.hpp"
 
 #include <QFile>
-#include <QImageReader>
+#ifdef NAVI_HAS_IMAGEMAGICK
+    #include "ImageThumbnailer.hpp"
+#else
+    #include <QImageReader>
+#endif
 #include <QLabel>
 #include <QMimeDatabase>
 #include <QTextEdit>
@@ -50,8 +61,7 @@ PreviewPanel::initConnections()
         const QImage image = m_imageWatcher->result();
         if (image.isNull())
         {
-            m_imageWidget->clear();
-            setCurrentWidget(m_emptyWidget);
+            showFileInfo();
             return;
         }
         m_imageWidget->setImage(image);
@@ -60,12 +70,17 @@ PreviewPanel::initConnections()
 }
 
 void
-PreviewPanel::loadImage(const QString &path)
+PreviewPanel::loadImageThumbnailAsync(const QString &path)
 {
     m_imagePath = path;
 
-    // Decode off the GUI thread. A newer setFuture() on the watcher discards
-    // the result of an older, still-running load.
+#ifdef NAVI_HAS_IMAGEMAGICK
+    m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
+    {
+        constexpr int targetSize = 256;
+        return imageThumbnail(path, targetSize);
+    }));
+#else
     m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
     {
         constexpr int maxDim = 2048; // enough for any reasonable panel size
@@ -79,6 +94,55 @@ PreviewPanel::loadImage(const QString &path)
         }
         return reader.read();
     }));
+#endif
+}
+
+void
+PreviewPanel::loadVideoThumbnailAsync(const QString &path)
+{
+#ifdef NAVI_HAS_FFMPEG
+    m_imagePath = path;
+
+    m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
+    {
+        constexpr int targetWidth = 256;
+        return videoThumbnail(path, targetWidth);
+    }));
+#endif
+}
+
+void
+PreviewPanel::loadDocumentThumbnailAsync(const QString &path)
+{
+#ifdef NAVI_HAS_MUPDF
+    m_imagePath = path;
+
+    m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
+    {
+        constexpr int targetWidth = 256;
+        return documentThumbnail(path, targetWidth);
+    }));
+#endif
+}
+
+void
+PreviewPanel::showEmptyWidget()
+{
+    m_textEdit->clear();
+    m_imageWidget->clear();
+    m_fileTypeLabel->clear();
+    setCurrentWidget(m_emptyWidget);
+}
+
+// Empty preview showing info about the current file (used when it can't be
+// rendered)
+void
+PreviewPanel::showFileInfo()
+{
+    showEmptyWidget();
+    const QString mimeTypeName
+        = QMimeDatabase().mimeTypeForFile(m_path).name();
+    m_fileTypeLabel->setText(QString("File type: %1").arg(mimeTypeName));
 }
 
 void
@@ -87,7 +151,10 @@ PreviewPanel::setPath(const QString &path)
     m_path = path;
 
     if (m_path.isEmpty())
+    {
+        showEmptyWidget();
         return;
+    }
 
     QMimeDatabase mimeDatabase;
     const QMimeType mimeType   = mimeDatabase.mimeTypeForFile(m_path);
@@ -97,7 +164,10 @@ PreviewPanel::setPath(const QString &path)
     {
         QFile file(m_path);
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        {
+            showFileInfo();
             return;
+        }
 
         m_textEdit->setPlainText(QString::fromUtf8(
             file.read(64 * 1024))); // Read first 64KB of text file
@@ -107,27 +177,22 @@ PreviewPanel::setPath(const QString &path)
 #ifdef NAVI_HAS_FFMPEG
     else if (mimeTypeName.startsWith("video/"))
     {
-        QImage thumbnail = videoThumbnail(m_path);
-        if (!thumbnail.isNull())
-            m_imageWidget->setImage(thumbnail);
+        loadVideoThumbnailAsync(m_path);
     }
 #endif
     else if (mimeTypeName.startsWith("image/"))
     {
-        // Decoded asynchronously; the widget switches when it is ready
-        loadImage(m_path);
+        loadImageThumbnailAsync(m_path);
     }
+#ifdef NAVI_HAS_MUPDF
     else if (mimeTypeName.startsWith("application/pdf"))
     {
-        // TODO: Implement PDF preview
-        setCurrentWidget(m_emptyWidget);
+        loadDocumentThumbnailAsync(m_path);
     }
+#endif
     else
     {
         // Unsupported file type, clear the preview
-        m_textEdit->clear();
-        m_imageWidget->clear();
-        setCurrentWidget(m_emptyWidget);
-        m_fileTypeLabel->setText(QString("File type: %1").arg(mimeTypeName));
+        showFileInfo();
     }
 }

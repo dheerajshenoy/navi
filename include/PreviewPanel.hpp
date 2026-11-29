@@ -14,15 +14,15 @@ class PreviewPanel : public QStackedWidget
 public:
     PreviewPanel(QWidget *parent = nullptr);
     void setPath(const QString &path);
-    void showEmptyWidget()
-    {
-        setCurrentWidget(m_emptyWidget);
-    }
+    void showEmptyWidget();
 
 private:
+    void showFileInfo();
     void initUI();
     void initConnections();
-    void loadImage(const QString &path);
+    void loadImageThumbnailAsync(const QString &path);
+    void loadVideoThumbnailAsync(const QString &path);
+    void loadDocumentThumbnailAsync(const QString &path);
 
     QString m_path;
     QString m_imagePath; // path the in-flight image load is for

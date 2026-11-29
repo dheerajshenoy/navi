@@ -9,7 +9,9 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
+option(NAVI_ENABLE_MUPDF "Document thumbnails via MuPDF" ON)
 option(NAVI_ENABLE_FFMPEG "Video thumbnails via FFmpeg" ON)
+option(NAVI_ENABLE_IMAGEMAGICK "Image thumbnails via ImageMagick" ON)
 
 include(GNUInstallDirs)
 
@@ -19,7 +21,17 @@ find_package(Qt6 COMPONENTS Core Gui Widgets REQUIRED)
 if(NAVI_ENABLE_FFMPEG)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(FFMPEG IMPORTED_TARGET
-        libavformat libavcodec libswscale libavutil)   # no REQUIRED
+        libavformat libavcodec libswscale libavutil)
+endif()
+
+if (NAVI_ENABLE_IMAGEMAGICK)
+    find_package(ImageMagick COMPONENTS Magick++ REQUIRED)
+    pkg_check_modules(IMAGEMAGICK IMPORTED_TARGET Magick++)
+endif()
+
+if (NAVI_ENABLE_MUPDF)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(MUPDF IMPORTED_TARGET mupdf)
 endif()
 
 
@@ -75,6 +87,20 @@ if(FFMPEG_FOUND)
     target_sources(navi PRIVATE src/VideoThumbnailer.cpp)
     target_link_libraries(navi PRIVATE PkgConfig::FFMPEG)
     target_compile_definitions(navi PRIVATE NAVI_HAS_FFMPEG)
+endif()
+
+if (IMAGEMAGICK_FOUND)
+    message(STATUS "ImageMagick found: image thumbnails with ImageMagick enabled")
+    target_sources(navi PRIVATE src/ImageThumbnailer.cpp)
+    target_link_libraries(navi PRIVATE PkgConfig::IMAGEMAGICK)
+    target_compile_definitions(navi PRIVATE NAVI_HAS_IMAGEMAGICK)
+endif()
+
+if (MUPDF_FOUND)
+    message(STATUS "MuPDF found: document thumbnails enabled")
+    target_sources(navi PRIVATE src/DocumentThumbnailer.cpp)
+    target_link_libraries(navi PRIVATE PkgConfig::MUPDF)
+    target_compile_definitions(navi PRIVATE NAVI_HAS_MUPDF)
 endif()
 
 install(TARGETS ${PROJECT_NAME}
