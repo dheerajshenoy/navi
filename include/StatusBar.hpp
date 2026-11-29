@@ -14,13 +14,17 @@ class StatusBar : public QStatusBar
 public:
     explicit StatusBar(QWidget *parent = nullptr);
     void setEntry(const Entry *entry);
+    void setMarkCount(int total);
+    void setSearchMatchCount(int current, int total);
 
 private:
     void initUI();
     QLabel *addColumn(const QString &widestText, Qt::Alignment align);
 
-    QLabel *m_nameLabel  = nullptr;
-    QLabel *m_sizeLabel  = nullptr;
-    QLabel *m_mtimeLabel = nullptr;
-    QLabel *m_typeLabel  = nullptr;
+    QLabel *m_searchMatchLabel = nullptr;
+    QLabel *m_markLabel        = nullptr;
+    QLabel *m_nameLabel        = nullptr;
+    QLabel *m_sizeLabel        = nullptr;
+    QLabel *m_mtimeLabel       = nullptr;
+    QLabel *m_typeLabel        = nullptr;
 };

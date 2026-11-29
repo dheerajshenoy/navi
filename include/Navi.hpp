@@ -22,6 +22,13 @@ class Navi : public QMainWindow
 public:
     Navi(const argparse::ArgumentParser &parser, QWidget *parent = nullptr);
 
+    enum class Operation
+    {
+        None,
+        Copy,
+        Move,
+    };
+
     void setPath(const QString &path)
     {
         m_model->setPath(path);
@@ -37,6 +44,10 @@ public:
     void searchMatchNext(int count = 1);
     void searchMatchPrev(int count = 1);
     void open();
+    void copy();
+    void paste();
+    void trash();
+    void _delete();
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
@@ -83,4 +94,5 @@ private:
     KeyHandler *m_keys = nullptr;
     // count == 0 means no numeric prefix was typed
     std::unordered_map<QString, std::function<void(int count)>> m_commandMap;
+    Operation m_pendingOp = Operation::None;
 };

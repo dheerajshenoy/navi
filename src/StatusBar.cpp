@@ -88,9 +88,11 @@ StatusBar::initUI()
     m_nameLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     addWidget(m_nameLabel, 1); // takes all remaining width
 
-    m_sizeLabel  = addColumn("1023.9 MiB", Qt::AlignRight);
-    m_mtimeLabel = addColumn("May 28 00:00", Qt::AlignRight);
-    m_typeLabel  = addColumn("other", Qt::AlignLeft);
+    m_markLabel        = addColumn("Marks: 999", Qt::AlignRight);
+    m_searchMatchLabel = addColumn("[999/999]", Qt::AlignRight);
+    m_sizeLabel        = addColumn("1023.9 MiB", Qt::AlignRight);
+    m_mtimeLabel       = addColumn("May 28 00:00", Qt::AlignRight);
+    m_typeLabel        = addColumn("other", Qt::AlignLeft);
 }
 
 void
@@ -113,4 +115,22 @@ StatusBar::setEntry(const Entry *entry)
     m_mtimeLabel->setText(
         QString::fromStdString(Util::formatTime(entry->mtime)));
     m_typeLabel->setText(typeName(entry->type));
+}
+
+void
+StatusBar::setMarkCount(int total)
+{
+    m_markLabel->setText(QString("Marks: %1").arg(total));
+}
+
+void
+StatusBar::setSearchMatchCount(int current, int total)
+{
+    if (total == 0)
+    {
+        m_searchMatchLabel->clear();
+        return;
+    }
+
+    m_searchMatchLabel->setText(QString("[%1/%2]").arg(current).arg(total));
 }

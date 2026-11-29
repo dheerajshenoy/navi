@@ -9,6 +9,7 @@
 #include "StatusBar.hpp"
 #include "TabWidget.hpp"
 #include "TableView.hpp"
+#include "UniqueFd.hpp"
 
 #include <QDesktopServices>
 #include <QDir>
@@ -20,7 +21,100 @@
 #include <QSplitter>
 #include <QVBoxLayout>
 #include <dirent.h>
+#include <fcntl.h>
+#include <linux/fs.h>
 #include <memory>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace
+{
+QString
+errnoString(int e)
+{
+    return QString::fromLocal8Bit(std::strerror(e));
+}
+
+bool
+copy_with_progress(int src, int dst, off_t total,
+                   const std::function<void(off_t, off_t)> &on_progress)
+{
+    constexpr size_t CHUNK = 16 * 1024 * 1024; // 16 MiB
+    off_t done             = 0;
+    while (done < total)
+    {
+        size_t want = std::min<off_t>(CHUNK, total - done);
+        ssize_t n   = copy_file_range(src, nullptr, dst, nullptr, want, 0);
+        if (n < 0)
+            return false; // fallback point
+        if (n == 0)
+            break; // source shrank / EOF
+        done += n;
+        on_progress(done, total);
+    }
+    return done == total;
+}
+
+// Copies one regular file. On failure, sets `error`, removes any partial
+// destination file and returns false.
+bool
+copyOneFile(const QString &srcPath, const QString &dstPath,
+            const std::function<void(off_t, off_t)> &onProgress, QString &error)
+{
+    const QByteArray srcC = QFile::encodeName(srcPath);
+    const QByteArray dstC = QFile::encodeName(dstPath);
+
+    UniqueFd src{::open(srcC.constData(), O_RDONLY | O_CLOEXEC)};
+    if (!src)
+    {
+        error = errnoString(errno);
+        return false;
+    }
+
+    struct stat st{};
+    if (::fstat(src.get(), &st) < 0)
+    {
+        error = errnoString(errno);
+        return false;
+    }
+    if (!S_ISREG(st.st_mode))
+    {
+        error
+            = QStringLiteral("not a regular file (folders not supported yet)");
+        return false;
+    }
+
+    UniqueFd dst{::open(dstC.constData(),
+                        O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
+                        st.st_mode & 0777)};
+    if (!dst)
+    {
+        error
+            = errnoString(errno); // EEXIST -> later: ask overwrite/skip/rename
+        return false;
+    }
+
+    // Reflink first (instant on Btrfs/XFS), else kernel copy with progress.
+    bool ok
+        = ::ioctl(dst.get(), FICLONE, src.get()) == 0
+          || copy_with_progress(src.get(), dst.get(), st.st_size, onProgress);
+    int savedErrno = errno;
+
+    if (::close(dst.release()) < 0 && ok)
+    {
+        ok         = false;
+        savedErrno = errno;
+    }
+
+    if (!ok)
+    {
+        error = errnoString(savedErrno);
+        ::unlink(dstC.constData());
+    }
+    return ok;
+}
+} // namespace
 
 Navi::Navi(const argparse::ArgumentParser &parser, QWidget *parent)
     : QMainWindow(parent)
@@ -134,9 +228,6 @@ Navi::initConnections()
     connect(m_searchBar, &SearchBar::searchTextChanged, this,
             &Navi::onSearchTextChanged);
 
-    // Enter: keep the match, remember the term for n / N, return to the list.
-    // (Esc does not change the remembered term; Enter on an empty box keeps
-    // the previous one, like vim.)
     connect(m_searchBar, &SearchBar::searchAccepted, this, [this]()
     {
         if (!m_searchBar->text().isEmpty())
@@ -195,8 +286,17 @@ Navi::initConnections()
     });
 
     // The model owns the marks; the list just mirrors them
-    connect(m_model, &Model::markAdded, m_markList, &MarkList::addMark);
-    connect(m_model, &Model::markRemoved, m_markList, &MarkList::removeMark);
+    connect(m_model, &Model::markAdded, m_markList, [this](const QString &path)
+    {
+        m_statusBar->setMarkCount(m_model->markCount());
+        m_markList->addMark(path);
+    });
+    connect(m_model, &Model::markRemoved, m_markList,
+            [this](const QString &path)
+    {
+        m_statusBar->setMarkCount(m_model->markCount());
+        m_markList->removeMark(path);
+    });
     connect(m_markList, &MarkList::markRemoveRequested, m_model,
             &Model::removeMark);
     connect(m_markList, &MarkList::markActivated, this,
@@ -259,6 +359,10 @@ Navi::initShortcuts()
     m_keys->bind("N", "search_prev");
     m_keys->bind(".", "toggle_hidden");
     m_keys->bind("o", "open");
+    m_keys->bind("y", "copy");
+    m_keys->bind("p", "paste");
+    m_keys->bind("d", "trash");
+    m_keys->bind("D", "delete");
 }
 
 void
@@ -270,14 +374,11 @@ Navi::onSearchTextChanged(const QString &text)
     if (text.isEmpty())
         return;
 
-    // All rows containing the text (case-insensitive), in row order
     m_searchMatchIndexes = m_model->match(m_model->index(0, 0), Model::NameRole,
-                                          text, -1, Qt::MatchContains);
+                                          text, -1, Qt::MatchRegularExpression);
     if (m_searchMatchIndexes.isEmpty())
-        return; // no match: leave the cursor where it is
+        return;
 
-    // Jump to the first match at or after the row the search started from,
-    // wrapping to the top, so typing more characters doesn't skip ahead.
     int first = 0;
     for (int i = 0; i < m_searchMatchIndexes.size(); ++i)
     {
@@ -297,12 +398,10 @@ Navi::selectSearchMatch(int matchIndex)
     const QModelIndex index = m_searchMatchIndexes.at(matchIndex);
     m_view->setCurrentIndex(index);
     m_view->scrollTo(index, QAbstractItemView::PositionAtCenter);
+    m_statusBar->setSearchMatchCount(matchIndex + 1,
+                                     m_searchMatchIndexes.size());
 }
 
-// Move `steps` matches of the remembered term away from the cursor. The
-// matches are recomputed for the current directory every time, so this works
-// after changing directory, reloading or toggling hidden files, and always
-// starts from the cursor row (not from where the last '/' was typed).
 void
 Navi::jumpToMatch(int steps)
 {
@@ -559,6 +658,51 @@ Navi::runShell(const QString &command)
 }
 
 void
+Navi::copy()
+{
+    m_pendingOp = Operation::Copy;
+}
+
+void
+Navi::paste()
+{
+    const Operation op = std::exchange(m_pendingOp, Operation::None);
+
+    switch (op)
+    {
+        case Operation::Copy:
+        {
+            const auto markedFiles = m_model->marks();
+            if (markedFiles.isEmpty())
+                return;
+
+            const QDir dstDir(m_model->path());
+            QStringList failures;
+
+            for (const QString &srcPath : markedFiles)
+            {
+                const QString name    = QFileInfo(srcPath).fileName();
+                const QString dstPath = dstDir.filePath(name);
+
+                QString error;
+                if (!copyOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
+                    failures << QStringLiteral("%1: %2").arg(name, error);
+            }
+
+            // m_model->clearMarks();  // if your model has this
+            reloadKeepCursor();
+
+            if (!failures.isEmpty())
+                qWarning().noquote()
+                    << "Copy failed for:\n  " << failures.join("\n  ");
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+void
 Navi::initCommandMap()
 {
     m_commandMap["toggle_mark"] = [this](int count)
@@ -679,6 +823,25 @@ Navi::initCommandMap()
     m_commandMap["copy"] = [this](int count)
     {
         (void)count;
+        copy();
+    };
+
+    m_commandMap["paste"] = [this](int count)
+    {
+        (void)count;
+        paste();
+    };
+
+    m_commandMap["trash"] = [this](int count)
+    {
+        (void)count;
+        trash();
+    };
+
+    m_commandMap["delete"] = [this](int count)
+    {
+        (void)count;
+        _delete();
     };
 }
 
@@ -738,4 +901,14 @@ Navi::onTabCloseRequested(int index)
         widget->hide();
     else
         widget->deleteLater();
+}
+
+void
+Navi::trash()
+{
+}
+
+void
+Navi::_delete()
+{
 }

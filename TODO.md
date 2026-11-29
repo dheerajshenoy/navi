@@ -5,12 +5,22 @@
 - [ ] Previews
     - [ ] PDF
     - [ ] DjVu
+    - [x] Video Thumbnails
 - [ ] Operations
     - [x] Mark
-    - [ ] Copy
+    - [x] Copy
     - [ ] Paste
     - [ ] Trash
     - [ ] Delete
+- [x] Search
+- [x] Statusbar
+- StatusBar Modules
+    - [x] File Path
+    - [x] File Size
+    - [x] Mark Count
+    - [x] Search Match Index
+    - [x] File Type
+    - [x] File Modification date
 
 ## Medium Priority
 
