@@ -81,6 +81,8 @@ private:
     void copyOperation();
     void moveOperation();
     void showFileProperties();
+    void showContextMenu(View *view, const QPoint &pos);
+
 
     // File operations on explicit paths (paste and drag and drop share them)
     QStringList copyPaths(const QStringList &paths, const QString &dstDir);

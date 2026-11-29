@@ -14,20 +14,21 @@
 #include "View.hpp"
 
 #include <QApplication>
-#include <QRegularExpression>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDrag>
 #include <QFontMetrics>
-#include <QMimeData>
-#include <QPainter>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
+#include <QPainter>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QTimer>
@@ -406,13 +407,16 @@ Navi::initUI()
 View *
 Navi::addView(const QString &path)
 {
-    auto *view      = new View(m_config, this);
-    Model *model    = view->model();
-    TableView *tv   = view->tableView();
+    auto *view    = new View(m_config, this);
+    Model *model  = view->model();
+    TableView *tv = view->tableView();
     m_tabWidget->setMode(view, "files");
     const int index = m_tabWidget->addTab(view, path);
     if (!m_activeView)
         m_activeView = view;
+
+    connect(view, &QWidget::customContextMenuRequested, this,
+            [this, view](const QPoint &pos) { showContextMenu(view, pos); });
 
     connect(tv, &TableView::dragRequested, this,
             [this, view]() { startDrag(view); });
@@ -623,7 +627,7 @@ Navi::initConnections()
         // "name args...": the first word is the command, the rest its argument
         const qsizetype space = text.indexOf(QRegularExpression("\\s"));
         const QString name    = space < 0 ? text : text.left(space);
-        const QString args    = space < 0 ? QString() : text.mid(space).trimmed();
+        const QString args = space < 0 ? QString() : text.mid(space).trimmed();
 
         auto it = m_commandMap.find(name);
         if (it != m_commandMap.end())
@@ -708,9 +712,13 @@ Navi::initShortcuts()
 
     // Mode-specific: override or extend the global keys for one kind of tab
     const auto files = [this](const QString &keys, const QString &cmd)
-    { m_keys->bind(keys, cmd, QString(), "files"); };
+    {
+        m_keys->bind(keys, cmd, QString(), "files");
+    };
     const auto marks = [this](const QString &keys, const QString &cmd)
-    { m_keys->bind(keys, cmd, QString(), "marks"); };
+    {
+        m_keys->bind(keys, cmd, QString(), "marks");
+    };
 
     files("J", "preview_next_page");
     files("K", "preview_prev_page");
@@ -1185,9 +1193,9 @@ Navi::startDrag(View *view)
     mime->setUrls(urls);
 
     // Small badge so it is clear what is being carried
-    const QString label
-        = paths.size() == 1 ? baseName(paths.first())
-                            : QString("%1 files").arg(paths.size());
+    const QString label = paths.size() == 1
+                              ? baseName(paths.first())
+                              : QString("%1 files").arg(paths.size());
     const QFontMetrics fm(font());
     QPixmap pixmap(fm.horizontalAdvance(label) + 16, fm.height() + 8);
     pixmap.fill(palette().highlight().color());
@@ -1782,4 +1790,41 @@ Navi::currentView() const
     if (auto *v = qobject_cast<View *>(m_tabWidget->currentWidget()))
         return v;
     return m_activeView;
+}
+
+void
+Navi::showContextMenu(View *view, const QPoint &pos)
+{
+    TableView *tv = view->tableView();
+
+    // `pos` is relative to the View (header included), not to the table's
+    // viewport, so go through global coordinates for both uses
+    const QPoint globalPos = view->mapToGlobal(pos);
+    const QModelIndex idx
+        = tv->indexAt(tv->viewport()->mapFromGlobal(globalPos));
+
+    // Right-clicking a row selects it, like Explorer or Dolphin. If it's
+    // marked, keep the marks so the action applies to all of them.
+    if (idx.isValid())
+        tv->setCurrentIndex(idx);
+
+    QMenu menu(this);
+
+    auto add = [&](const QString &label, const QString &command)
+    {
+        QAction *a = menu.addAction(label);
+        connect(a, &QAction::triggered, this,
+                [this, command] { m_commandMap.at(command)(0, QString()); });
+        return a;
+    };
+
+    add("Open", "open");
+    add("Copy", "copy")->setEnabled(!model()->marks().isEmpty());
+    add("Rename", "rename");
+    add("Paste", "paste")->setEnabled(m_pendingOp != Operation::None);
+    menu.addSeparator();
+    add("Trash", "trash")->setEnabled(!model()->marks().isEmpty());
+    add("Properties", "properties");
+
+    menu.exec(globalPos);
 }

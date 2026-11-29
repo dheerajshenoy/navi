@@ -10,9 +10,9 @@
 #include <QHeaderView>
 #include <QMimeData>
 #include <QPainter>
+#include <QScrollBar>
 #include <QUrl>
 #include <dirent.h>
-#include <QScrollBar>
 
 TableView::TableView(QWidget *parent) : QTableView(parent)
 {

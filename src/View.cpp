@@ -17,4 +17,5 @@ View::View(const Config &config, QWidget *parent)
     layout->addWidget(m_tableView);
 
     setFocusProxy(m_tableView);
+    setContextMenuPolicy(Qt::CustomContextMenu);
 }

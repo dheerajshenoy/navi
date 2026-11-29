@@ -58,7 +58,7 @@
     - [ ] Open terminal here / run command in current directory
     - [ ] Copy path / filename to system clipboard
     - [ ] System clipboard integration for files (copy in navi, paste in other apps and vice versa)
-    - [ ] Drag and drop to and from other applications
+    - [x] Drag and drop to and from other applications
     - [ ] Context menu (right click) with the basic operations
     - [ ] Remote filesystems (SFTP, SMB, FTP, MTP) via GVfs / KIO or built-in
     - [ ] Pass marked files to shell commands (`%f`, `%s` placeholders)
