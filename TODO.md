@@ -9,7 +9,7 @@
 - [ ] Operations
     - [x] Mark
     - [x] Copy
-    - [ ] Paste
+    - [x] Paste
     - [ ] Trash
     - [ ] Delete
 - [x] Search
