@@ -12,6 +12,9 @@ public:
     void highlightNext();
     void highlightPrev();
 
+    void pageDown();
+    void pageUp();
+
     // Disable the built-in type-to-select; keys go through KeyHandler instead
     void keyboardSearch(const QString &search) override
     {
@@ -23,4 +26,5 @@ signals:
                              const QModelIndex &previous);
 
 private:
+    void scrollHalfPage(int direction); // +1 down, -1 up
 };

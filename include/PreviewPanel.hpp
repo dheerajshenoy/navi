@@ -3,6 +3,8 @@
 #include <QFutureWatcher>
 #include <QImage>
 #include <QStackedWidget>
+#include <atomic>
+#include <memory>
 
 class ImageWidget;
 class QTextEdit;
@@ -25,6 +27,7 @@ private:
     void loadDocumentThumbnailAsync(const QString &path);
 
     QString m_path;
+    std::shared_ptr<std::atomic<bool>> m_docEncrypted; // current doc load
     QString m_imagePath; // path the in-flight image load is for
     QFutureWatcher<QImage> *m_imageWatcher = nullptr;
 

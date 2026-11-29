@@ -443,6 +443,9 @@ Navi::initShortcuts()
             it->second(count);
     });
 
+    m_keys->bind("<C-d>", "page_down");
+    m_keys->bind("<C-u>", "page_up");
+    m_keys->bind("zz", "centerscreen");
     m_keys->bind("<Space>", "toggle_mark");
     m_keys->bind("<S-Space>", "toggle_reverse_mark");
     m_keys->bind("h", "goto_parent");
@@ -856,6 +859,25 @@ Navi::moveOperation()
 void
 Navi::initCommandMap()
 {
+    m_commandMap["centerscreen"] = [this](int count)
+    {
+        (void)count;
+        m_view->scrollTo(m_view->currentIndex(),
+                         QAbstractItemView::PositionAtCenter);
+    };
+
+    m_commandMap["page_down"] = [this](int count)
+    {
+        (void)count;
+        m_view->pageDown();
+    };
+
+    m_commandMap["page_up"] = [this](int count)
+    {
+        (void)count;
+        m_view->pageUp();
+    };
+
     m_commandMap["toggle_mark"] = [this](int count)
     {
         (void)count;

@@ -22,6 +22,8 @@
 #include <QTextEdit>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
+#include <atomic>
+#include <memory>
 
 #ifdef NAVI_HAS_MUPDF
 namespace
@@ -175,13 +177,17 @@ PreviewPanel::showFileInfo()
     showEmptyWidget();
     const QString mimeTypeName
         = QMimeDatabase().mimeTypeForFile(m_path).name();
-    m_fileTypeLabel->setText(QString("File type: %1").arg(mimeTypeName));
+    QString text = QString("File type: %1").arg(mimeTypeName);
+    if (m_docEncrypted && *m_docEncrypted)
+        text.prepend("Encrypted document (password required)\n");
+    m_fileTypeLabel->setText(text);
 }
 
 void
 PreviewPanel::setPath(const QString &path)
 {
     m_path = path;
+    m_docEncrypted.reset();
 
     if (m_path.isEmpty())
     {

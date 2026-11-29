@@ -7,7 +7,7 @@
 #include <mupdf/fitz.h>
 
 QImage
-documentThumbnail(const QString &path, int targetSize)
+documentThumbnail(const QString &path, int targetSize, bool *encrypted)
 {
     fz_context *ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
     if (!ctx)
@@ -28,7 +28,11 @@ documentThumbnail(const QString &path, int targetSize)
         doc = fz_open_document(ctx, pathC.constData());
 
         if (fz_needs_password(ctx, doc))
+        {
+            if (encrypted)
+                *encrypted = true;
             fz_throw(ctx, FZ_ERROR_GENERIC, "document is encrypted");
+        }
         if (fz_count_pages(ctx, doc) < 1)
             fz_throw(ctx, FZ_ERROR_GENERIC, "document has no pages");
 
@@ -51,7 +55,12 @@ documentThumbnail(const QString &path, int targetSize)
     }
     fz_catch(ctx)
     {
-        qWarning() << "MuPDF:" << path << fz_caught_message(ctx);
+        // Since MuPDF 1.26 a caught error must be reported or ignored,
+        // otherwise it is flagged as "UNHANDLED EXCEPTION" later on.
+        // An encrypted document is an expected case, so don't warn for it.
+        if (!(encrypted && *encrypted))
+            qWarning() << "MuPDF:" << path << fz_caught_message(ctx);
+        fz_ignore_error(ctx);
         pix = nullptr;
     }
 
