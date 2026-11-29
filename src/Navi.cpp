@@ -208,8 +208,7 @@ copyOneFile(const QString &srcPath, const QString &dstPath,
     int savedErrno = errno;
     if (!ok)
     {
-        ok         = copy_with_progress(src.get(), dst.get(), st.st_size,
-                                        onProgress);
+        ok = copy_with_progress(src.get(), dst.get(), st.st_size, onProgress);
         savedErrno = errno;
     }
 
@@ -1059,6 +1058,18 @@ Navi::initCommandMap()
         m_view->pageUp();
     };
 
+    m_commandMap["preview_next_page"] = [this](int count, const QString &)
+    {
+        (void)count;
+        m_previewPanel->nextPage();
+    };
+
+    m_commandMap["preview_prev_page"] = [this](int count, const QString &)
+    {
+        (void)count;
+        m_previewPanel->prevPage();
+    };
+
     m_commandMap["toggle_mark"] = [this](int count, const QString &)
     {
         (void)count;
@@ -1312,8 +1323,8 @@ Navi::trash()
         {
             QString error;
             if (!trashOneFile(srcPath, error))
-                failures << QStringLiteral("%1: %2").arg(
-                    baseName(srcPath), error);
+                failures << QStringLiteral("%1: %2").arg(baseName(srcPath),
+                                                         error);
         }
         m_model->clearMarks();
         reloadKeepCursor();

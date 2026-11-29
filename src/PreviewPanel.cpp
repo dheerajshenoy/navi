@@ -25,7 +25,6 @@
 #include <QTextEdit>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
-#include <atomic>
 #include <memory>
 
 #ifdef NAVI_HAS_MUPDF
@@ -36,6 +35,8 @@ namespace
 bool
 isMuPdfDocument(const QString &mime)
 {
+
+    // clang-format off
     static const QSet<QString> mimes = {
         "application/pdf",
         "application/x-pdf",
@@ -49,12 +50,11 @@ isMuPdfDocument(const QString &mime)
         "application/x-fictionbook+xml",
         "application/x-mobipocket-ebook",
         "application/x-mobi8-ebook",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml."
-        "document",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "application/vnd.openxmlformats-officedocument.presentationml."
-        "presentation",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     };
+    // clang-format on
     return mimes.contains(mime);
 }
 } // namespace
@@ -105,6 +105,24 @@ PreviewPanel::initConnections()
         m_imageWidget->setImage(image);
         setCurrentWidget(m_imageWidget);
     });
+
+    m_fileContentsWatcher = new QFutureWatcher<QString>(this);
+    connect(m_fileContentsWatcher, &QFutureWatcher<QString>::finished, this,
+            [this]()
+    {
+        // Selection moved on while reading: drop the result
+        if (m_fileContentsPath != m_path)
+            return;
+
+        const QString contents = m_fileContentsWatcher->result();
+        if (contents.isEmpty())
+        {
+            showFileInfo();
+            return;
+        }
+        m_textEdit->setPlainText(contents);
+        setCurrentWidget(m_textEdit);
+    });
 }
 
 void
@@ -115,8 +133,8 @@ PreviewPanel::loadImageThumbnailAsync(const QString &path)
 #ifdef NAVI_HAS_IMAGEMAGICK
     m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
     {
-        constexpr int targetSize = 256;
-        return imageThumbnail(path, targetSize);
+        constexpr int targetWidth = 1024;
+        return imageThumbnail(path, targetWidth);
     }));
 #else
     m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
@@ -143,7 +161,7 @@ PreviewPanel::loadVideoThumbnailAsync(const QString &path)
 
     m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
     {
-        constexpr int targetWidth = 256;
+        constexpr int targetWidth = 1024;
         return videoThumbnail(path, targetWidth);
     }));
 #endif
@@ -157,10 +175,39 @@ PreviewPanel::loadDocumentThumbnailAsync(const QString &path)
 
     m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
     {
-        constexpr int targetWidth = 256;
+        constexpr int targetWidth = 1024;
         return documentThumbnail(path, targetWidth);
     }));
 #endif
+}
+
+void
+PreviewPanel::loadFileContentsAsync(const QString &path)
+{
+    m_fileContentsPath = path;
+
+    m_fileContentsWatcher->setFuture(QtConcurrent::run([path]()
+    {
+        UniqueFd fd{
+            ::open(path.toLocal8Bit().constData(), O_RDONLY | O_CLOEXEC)};
+        if (!fd)
+        {
+            return QString();
+        }
+
+        QByteArray buf(64 * 1024, Qt::Uninitialized);
+        ssize_t n;
+        do
+            n = ::read(fd.get(), buf.data(), size_t(buf.size()));
+        while (n < 0 && errno == EINTR);
+        if (n < 0)
+        {
+            return QString();
+        }
+        buf.truncate(int(n));
+
+        return QString::fromUtf8(buf);
+    }));
 }
 
 void
@@ -178,9 +225,8 @@ void
 PreviewPanel::showFileInfo()
 {
     showEmptyWidget();
-    const QString mimeTypeName
-        = QMimeDatabase().mimeTypeForFile(m_path).name();
-    QString text = QString("File type: %1").arg(mimeTypeName);
+    const QString mimeTypeName = QMimeDatabase().mimeTypeForFile(m_path).name();
+    QString text               = QString("File type: %1").arg(mimeTypeName);
     if (m_docEncrypted && *m_docEncrypted)
         text.prepend("Encrypted document (password required)\n");
     m_fileTypeLabel->setText(text);
@@ -202,30 +248,11 @@ PreviewPanel::setPath(const QString &path)
     const QMimeType mimeType   = mimeDatabase.mimeTypeForFile(m_path);
     const QString mimeTypeName = mimeType.name();
 
+    qDebug() << "PreviewPanel::setPath" << m_path << mimeTypeName;
+
     if (mimeTypeName.startsWith("text/"))
     {
-        UniqueFd fd{::open(m_path.toLocal8Bit().constData(),
-                           O_RDONLY | O_CLOEXEC)};
-        if (!fd)
-        {
-            showFileInfo();
-            return;
-        }
-
-        QByteArray buf(64 * 1024, Qt::Uninitialized);
-        ssize_t n;
-        do
-            n = ::read(fd.get(), buf.data(), size_t(buf.size()));
-        while (n < 0 && errno == EINTR);
-        if (n < 0)
-        {
-            showFileInfo();
-            return;
-        }
-        buf.truncate(int(n));
-
-        m_textEdit->setPlainText(QString::fromUtf8(buf));
-        setCurrentWidget(m_textEdit);
+        loadFileContentsAsync(m_path);
     }
 #ifdef NAVI_HAS_FFMPEG
     else if (mimeTypeName.startsWith("video/"))
@@ -246,5 +273,21 @@ PreviewPanel::setPath(const QString &path)
     else
     {
         showFileInfo();
+    }
+}
+
+void
+PreviewPanel::nextPage()
+{
+    if (m_imageWidget->isVisible())
+    {
+    }
+}
+
+void
+PreviewPanel::prevPage()
+{
+    if (m_imageWidget->isVisible())
+    {
     }
 }
