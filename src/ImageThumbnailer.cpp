@@ -4,7 +4,7 @@
 #include <QDebug>
 
 QImage
-imageThumbnail(const QString &path, int targetSize)
+imageThumbnail(const QByteArray &path, int targetSize)
 {
     try
     {
@@ -19,7 +19,7 @@ imageThumbnail(const QString &path, int targetSize)
                                  + std::to_string(targetSize * 2);
         img.defineValue("jpeg", "size", hint);
 
-        img.read(std::string(path.toLocal8Bit().constData()));
+        img.read(std::string(path.constData(), size_t(path.size())));
 
         img.autoOrient();
 

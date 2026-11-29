@@ -41,24 +41,31 @@ errnoString(int e)
     return QString::fromLocal8Bit(std::strerror(e));
 }
 
-QString
-baseName(const QString &path)
+// Paths are raw bytes throughout: a file name need not be valid UTF-8, and
+// a QString round trip would corrupt it. QString is for display only.
+QByteArray
+baseName(const QByteArray &path)
 {
     return path.mid(path.lastIndexOf('/') + 1);
 }
 
-QString
-dirName(const QString &path)
+QByteArray
+dirName(const QByteArray &path)
 {
     const int slash = path.lastIndexOf('/');
-    return slash <= 0 ? QStringLiteral("/") : path.left(slash);
+    return slash <= 0 ? QByteArray("/") : path.left(slash);
+}
+
+QString
+display(const QByteArray &path)
+{
+    return QString::fromLocal8Bit(path);
 }
 
 // Like `mkdir -p`
 bool
-makeDirs(const QString &path)
+makeDirs(const QByteArray &p)
 {
-    const QByteArray p = path.toLocal8Bit();
     std::string partial;
     for (size_t i = 0; i <= size_t(p.size()); ++i)
     {
@@ -76,9 +83,9 @@ makeDirs(const QString &path)
 
 // Creates `path` (must not exist yet) and writes `data` to it
 bool
-createFileExclusive(const QString &path, const QByteArray &data)
+createFileExclusive(const QByteArray &path, const QByteArray &data)
 {
-    const QByteArray pathC = path.toLocal8Bit();
+    const QByteArray &pathC = path;
     UniqueFd fd{::open(pathC.constData(),
                        O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)};
     if (!fd)
@@ -102,6 +109,41 @@ createFileExclusive(const QString &path, const QByteArray &data)
     return true;
 }
 
+// Plain read/write copy, continuing from the current file offsets
+bool
+copy_read_write(int src, int dst, off_t done, off_t total,
+                const std::function<void(off_t, off_t)> &on_progress)
+{
+    std::vector<char> buf(1 << 20); // 1 MiB
+    while (done < total)
+    {
+        const ssize_t n = ::read(src, buf.data(), buf.size());
+        if (n < 0)
+        {
+            if (errno == EINTR)
+                continue;
+            return false;
+        }
+        if (n == 0)
+            break; // source shrank / EOF
+
+        for (ssize_t off = 0; off < n;)
+        {
+            const ssize_t w = ::write(dst, buf.data() + off, size_t(n - off));
+            if (w < 0)
+            {
+                if (errno == EINTR)
+                    continue;
+                return false;
+            }
+            off += w;
+        }
+        done += n;
+        on_progress(done, total);
+    }
+    return done == total;
+}
+
 bool
 copy_with_progress(int src, int dst, off_t total,
                    const std::function<void(off_t, off_t)> &on_progress)
@@ -113,7 +155,14 @@ copy_with_progress(int src, int dst, off_t total,
         size_t want = std::min<off_t>(CHUNK, total - done);
         ssize_t n   = copy_file_range(src, nullptr, dst, nullptr, want, 0);
         if (n < 0)
-            return false; // fallback point
+        {
+            // Not supported for this pair of files (old kernel, other
+            // filesystem, /proc, ...): finish with plain read/write
+            if (errno == EXDEV || errno == ENOSYS || errno == EINVAL
+                || errno == EOPNOTSUPP || errno == EPERM)
+                return copy_read_write(src, dst, done, total, on_progress);
+            return false;
+        }
         if (n == 0)
             break; // source shrank / EOF
         done += n;
@@ -125,12 +174,9 @@ copy_with_progress(int src, int dst, off_t total,
 // Copies one regular file. On failure, sets `error`, removes any partial
 // destination file and returns false.
 bool
-copyOneFile(const QString &srcPath, const QString &dstPath,
+copyOneFile(const QByteArray &srcC, const QByteArray &dstC,
             const std::function<void(off_t, off_t)> &onProgress, QString &error)
 {
-    const QByteArray srcC = srcPath.toLocal8Bit();
-    const QByteArray dstC = dstPath.toLocal8Bit();
-
     UniqueFd src{::open(srcC.constData(), O_RDONLY | O_CLOEXEC)};
     if (!src)
     {
@@ -162,10 +208,14 @@ copyOneFile(const QString &srcPath, const QString &dstPath,
     }
 
     // Reflink first (instant on Btrfs/XFS), else kernel copy with progress.
-    bool ok
-        = ::ioctl(dst.get(), FICLONE, src.get()) == 0
-          || copy_with_progress(src.get(), dst.get(), st.st_size, onProgress);
-    int savedErrno = errno;
+    bool ok         = ::ioctl(dst.get(), FICLONE, src.get()) == 0;
+    int savedErrno  = errno;
+    if (!ok)
+    {
+        ok         = copy_with_progress(src.get(), dst.get(), st.st_size,
+                                        onProgress);
+        savedErrno = errno;
+    }
 
     if (::close(dst.release()) < 0 && ok)
     {
@@ -182,12 +232,9 @@ copyOneFile(const QString &srcPath, const QString &dstPath,
 }
 
 bool
-moveOneFile(const QString &srcPath, const QString &dstPath,
+moveOneFile(const QByteArray &srcC, const QByteArray &dstC,
             const std::function<void(off_t, off_t)> &onProgress, QString &error)
 {
-    const QByteArray srcC = srcPath.toLocal8Bit();
-    const QByteArray dstC = dstPath.toLocal8Bit();
-
     // 1. Fast path: same filesystem → atomic rename, never overwrites
     if (::renameat2(AT_FDCWD, srcC.constData(), AT_FDCWD, dstC.constData(),
                     RENAME_NOREPLACE)
@@ -201,7 +248,7 @@ moveOneFile(const QString &srcPath, const QString &dstPath,
     }
 
     // 2. Different filesystem → copy, then remove the source
-    if (!copyOneFile(srcPath, dstPath, onProgress, error))
+    if (!copyOneFile(srcC, dstC, onProgress, error))
         return false; // source untouched
 
     if (::unlink(srcC.constData()) < 0)
@@ -216,39 +263,44 @@ moveOneFile(const QString &srcPath, const QString &dstPath,
 // Moves a file to the XDG trash (files/ + info/*.trashinfo) so file managers
 // can list and restore it. Picks a unique name if one is already in the trash.
 bool
-trashOneFile(const QString &srcPath, QString &error)
+trashOneFile(const QByteArray &absPath, QString &error)
 {
-    const QString absPath = QDir::cleanPath(srcPath); // always absolute
+    // $XDG_DATA_HOME, else ~/.local/share
+    QByteArray dataHome = qgetenv("XDG_DATA_HOME");
+    if (dataHome.isEmpty() || dataHome[0] != '/')
+    {
+        QByteArray home = qgetenv("HOME");
+        if (home.isEmpty())
+            home = QDir::homePath().toLocal8Bit();
+        dataHome = home + "/.local/share";
+    }
 
-    const QString trashRoot
-        = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-          + QStringLiteral("/Trash");
-    const QString filesDir = trashRoot + QStringLiteral("/files");
-    const QString infoDir  = trashRoot + QStringLiteral("/info");
+    const QByteArray trashRoot = dataHome + "/Trash";
+    const QByteArray filesDir  = trashRoot + "/files";
+    const QByteArray infoDir   = trashRoot + "/info";
     if (!makeDirs(filesDir) || !makeDirs(infoDir))
     {
         error = QStringLiteral("cannot create trash directory");
         return false;
     }
 
-    const QString base  = baseName(absPath);
-    const QString stamp = QDateTime::currentDateTime().toString(
+    const QByteArray base = baseName(absPath);
+    const QString stamp   = QDateTime::currentDateTime().toString(
         Qt::ISODate); // yyyy-MM-ddThh:mm:ss
-    const QByteArray infoText
-        = "[Trash Info]\nPath=" + QUrl::toPercentEncoding(absPath, "/")
-          + "\nDeletionDate=" + stamp.toUtf8() + "\n";
+    const QByteArray infoText = "[Trash Info]\nPath="
+                                + absPath.toPercentEncoding("/")
+                                + "\nDeletionDate=" + stamp.toUtf8() + "\n";
 
     // Reserve a unique name by atomically creating its .trashinfo file
-    QString name;
-    QString infoPath;
+    QByteArray name;
+    QByteArray infoPath;
     for (int i = 0; i < 10000; ++i)
     {
-        name = i == 0 ? base : QStringLiteral("%1.%2").arg(base).arg(i);
+        name = i == 0 ? base : base + '.' + QByteArray::number(i);
         struct stat st{};
-        if (::lstat((filesDir + '/' + name).toLocal8Bit().constData(), &st)
-            == 0)
+        if (::lstat((filesDir + '/' + name).constData(), &st) == 0)
             continue;
-        infoPath = infoDir + '/' + name + QStringLiteral(".trashinfo");
+        infoPath = infoDir + '/' + name + ".trashinfo";
         if (createFileExclusive(infoPath, infoText))
             break;
         infoPath.clear();
@@ -262,7 +314,7 @@ trashOneFile(const QString &srcPath, QString &error)
     if (!moveOneFile(absPath, filesDir + '/' + name, [](off_t, off_t) {},
                      error))
     {
-        ::unlink(infoPath.toLocal8Bit().constData());
+        ::unlink(infoPath.constData());
         return false;
     }
     return true;
@@ -270,10 +322,9 @@ trashOneFile(const QString &srcPath, QString &error)
 
 // Permanently deletes a file. Returns false on error, with `error` set.
 bool
-deleteOneFile(const QString &path, QString &error)
+deleteOneFile(const QByteArray &path, QString &error)
 {
-    const QByteArray pathC = path.toLocal8Bit();
-    if (::unlink(pathC.constData()) < 0)
+    if (::unlink(path.constData()) < 0)
     {
         error = errnoString(errno);
         return false;
@@ -343,9 +394,9 @@ Navi::initUI()
     m_model = new Model(m_config, this);
 
     if (!m_initialPath.isEmpty())
-        m_model->setPath(m_initialPath, "");
+        m_model->setPath(m_initialPath);
     else
-        m_model->setPath(QDir::homePath(), "");
+        m_model->setPath(QDir::homePath());
 
     m_view->setModel(m_model);
     m_view->setFocusPolicy(Qt::StrongFocus);
@@ -468,13 +519,14 @@ Navi::initConnections()
     });
 
     // The model owns the marks; the list just mirrors them
-    connect(m_model, &Model::markAdded, m_markList, [this](const QString &path)
+    connect(m_model, &Model::markAdded, m_markList,
+            [this](const QByteArray &path)
     {
         m_statusBar->setMarkCount(m_model->markCount());
         m_markList->addMark(path);
     });
     connect(m_model, &Model::markRemoved, m_markList,
-            [this](const QString &path)
+            [this](const QByteArray &path)
     {
         m_statusBar->setMarkCount(m_model->markCount());
         m_markList->removeMark(path);
@@ -482,7 +534,7 @@ Navi::initConnections()
     connect(m_markList, &MarkList::markRemoveRequested, m_model,
             &Model::removeMark);
     connect(m_markList, &MarkList::markActivated, this,
-            [this](const QString &path)
+            [this](const QByteArray &path)
     {
         m_tabWidget->setCurrentIndex(0);
         m_model->setPath(dirName(path), baseName(path));
@@ -717,9 +769,7 @@ Navi::handleCurrentIndexChanged(const QModelIndex &current,
         return;
     }
 
-    m_previewPanel->setPath(
-        QDir(m_model->path())
-            .filePath(m_model->data(current, Model::NameRole).toString()));
+    m_previewPanel->setPath(m_model->pathFor(m_model->entry(current)->raw));
 
     m_statusBar->setEntry(m_model->entry(current));
 
@@ -730,8 +780,8 @@ Navi::handleCurrentIndexChanged(const QModelIndex &current,
 void
 Navi::toggleHidden()
 {
-    const QString name
-        = m_model->data(m_view->currentIndex(), Model::NameRole).toString();
+    const Entry *current = m_model->entry(m_view->currentIndex());
+    const QByteArray name = current ? current->raw : QByteArray();
 
     m_model->setShowHidden(!m_model->showHidden());
 
@@ -779,9 +829,9 @@ Navi::onCommandRequested(bool shell)
 void
 Navi::reloadKeepCursor()
 {
-    const QString name
-        = m_model->data(m_view->currentIndex(), Model::NameRole).toString();
-    m_model->setPath(m_model->path(), name);
+    const Entry *current = m_model->entry(m_view->currentIndex());
+    m_model->setPath(m_model->pathRaw(),
+                     current ? current->raw : QByteArray());
 }
 
 // Run `command` with /bin/sh -c in the directory being viewed.
@@ -801,15 +851,16 @@ Navi::runShell(const QString &command)
     if (cmd.isEmpty())
         return;
 
-    const QString dir = m_model->path();
+    const QByteArray dirRaw = m_model->pathRaw();
+    const QString dir       = display(dirRaw);
 
+    // QProcessEnvironment holds QStrings, so names that are not valid text
+    // are lossy here (the shell command itself is unaffected)
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("NAVI_DIR", dir);
-    env.insert("NAVI_MARKS", m_model->marks().join('\n'));
-    const QString current
-        = m_model->data(m_view->currentIndex(), Model::NameRole).toString();
-    if (!current.isEmpty())
-        env.insert("NAVI_FILE", QDir(dir).filePath(current));
+    env.insert("NAVI_MARKS", display(m_model->marks().join('\n')));
+    if (const Entry *current = m_model->entry(m_view->currentIndex()))
+        env.insert("NAVI_FILE", display(m_model->pathFor(current->raw)));
 
     auto *p = new QProcess(this);
     p->setProgram("/bin/sh");
@@ -849,7 +900,7 @@ Navi::runShell(const QString &command)
     });
 
     connect(p, &QProcess::finished, this,
-            [this, p, cmd, dir, errors](int code, QProcess::ExitStatus status)
+            [this, p, cmd, dirRaw, errors](int code, QProcess::ExitStatus status)
     {
         QString msg;
         if (status == QProcess::CrashExit)
@@ -868,7 +919,7 @@ Navi::runShell(const QString &command)
         p->deleteLater();
 
         // Only if the user is still looking at the directory it ran in
-        if (m_model->path() == dir)
+        if (m_model->pathRaw() == dirRaw)
             reloadKeepCursor();
     });
 
@@ -903,17 +954,16 @@ Navi::copyOperation()
     if (markedFiles.isEmpty())
         return;
 
-    const QDir dstDir(m_model->path());
     QStringList failures;
 
-    for (const QString &srcPath : markedFiles)
+    for (const QByteArray &srcPath : markedFiles)
     {
-        const QString name    = baseName(srcPath);
-        const QString dstPath = dstDir.filePath(name);
+        const QByteArray name    = baseName(srcPath);
+        const QByteArray dstPath = m_model->pathFor(name);
 
         QString error;
         if (!copyOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
-            failures << QStringLiteral("%1: %2").arg(name, error);
+            failures << QStringLiteral("%1: %2").arg(display(name), error);
     }
 
     reloadKeepCursor();
@@ -931,17 +981,16 @@ Navi::moveOperation()
     if (markedFiles.isEmpty())
         return;
 
-    const QDir dstDir(m_model->path());
     QStringList failures;
 
-    for (const QString &srcPath : markedFiles)
+    for (const QByteArray &srcPath : markedFiles)
     {
-        const QString name    = baseName(srcPath);
-        const QString dstPath = dstDir.filePath(name);
+        const QByteArray name    = baseName(srcPath);
+        const QByteArray dstPath = m_model->pathFor(name);
 
         QString error;
         if (!moveOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
-            failures << QStringLiteral("%1: %2").arg(name, error);
+            failures << QStringLiteral("%1: %2").arg(display(name), error);
     }
 
     m_model->clearMarks();
@@ -1218,7 +1267,8 @@ Navi::open()
         return;
 
     QDesktopServices::openUrl(
-        QUrl::fromLocalFile(QDir(m_model->path()).filePath(entry->name)));
+        QUrl::fromEncoded("file://"
+                          + m_model->pathFor(entry->raw).toPercentEncoding("/")));
 }
 
 void
@@ -1248,9 +1298,7 @@ Navi::trash()
         const QModelIndex cur = m_view->currentIndex();
         if (!cur.isValid())
             return;
-        markedFiles << QDir(m_model->path())
-                           .filePath(
-                               m_model->data(cur, Model::NameRole).toString());
+        markedFiles << m_model->pathFor(m_model->entry(cur)->raw);
     }
 
     QMessageBox::StandardButton reply = QMessageBox::question(
@@ -1262,12 +1310,12 @@ Navi::trash()
     if (reply == QMessageBox::Yes)
     {
         QStringList failures;
-        for (const QString &srcPath : markedFiles)
+        for (const QByteArray &srcPath : markedFiles)
         {
             QString error;
             if (!trashOneFile(srcPath, error))
                 failures << QStringLiteral("%1: %2").arg(
-                    baseName(srcPath), error);
+                    display(baseName(srcPath)), error);
         }
         m_model->clearMarks();
         reloadKeepCursor();
@@ -1287,9 +1335,7 @@ Navi::permanentDelete()
         const QModelIndex cur = m_view->currentIndex();
         if (!cur.isValid())
             return;
-        markedFiles << QDir(m_model->path())
-                           .filePath(
-                               m_model->data(cur, Model::NameRole).toString());
+        markedFiles << m_model->pathFor(m_model->entry(cur)->raw);
     }
 
     QMessageBox::StandardButton reply = QMessageBox::question(
@@ -1301,12 +1347,12 @@ Navi::permanentDelete()
     if (reply == QMessageBox::Yes)
     {
         QStringList failures;
-        for (const QString &srcPath : markedFiles)
+        for (const QByteArray &srcPath : markedFiles)
         {
             QString error;
             if (!deleteOneFile(srcPath, error))
-                failures << QStringLiteral("%1: %2").arg(baseName(srcPath),
-                                                         error);
+                failures << QStringLiteral("%1: %2").arg(
+                    display(baseName(srcPath)), error);
         }
         m_model->clearMarks();
         reloadKeepCursor();
@@ -1327,26 +1373,25 @@ Navi::rename()
     QInputDialog dialog(this);
     dialog.setWindowTitle("Rename");
     dialog.setLabelText("New name:");
-    dialog.setTextValue(m_model->data(index, Model::NameRole).toString());
+    const QByteArray oldName = m_model->entry(index)->raw;
+    dialog.setTextValue(display(oldName));
     dialog.setOkButtonText("Rename");
 
     if (dialog.exec() == QDialog::Accepted)
     {
         const QString newName = dialog.textValue().trimmed();
-        if (newName.isEmpty())
+        if (newName.isEmpty() || newName == display(oldName))
             return;
 
-        const QString oldPath
-            = QDir(m_model->path())
-                  .filePath(m_model->data(index, Model::NameRole).toString());
-        const QString newPath = QDir(m_model->path()).filePath(newName);
+        const QByteArray oldPath = m_model->pathFor(oldName);
+        const QByteArray newPath = m_model->pathFor(newName.toLocal8Bit());
 
         QString error;
         if (!moveOneFile(oldPath, newPath, [](off_t, off_t) {}, error))
         {
             QMessageBox::warning(
                 this, "Rename Failed",
-                QString("Could not rename %1: %2").arg(oldPath, error));
+                QString("Could not rename %1: %2").arg(display(oldPath), error));
             return;
         }
 

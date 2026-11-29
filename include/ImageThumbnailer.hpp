@@ -3,4 +3,4 @@
 #include <QImage>
 
 QImage
-imageThumbnail(const QString &path, int targetSize = 256);
+imageThumbnail(const QByteArray &path, int targetSize = 256);

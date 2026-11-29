@@ -60,6 +60,27 @@ isMuPdfDocument(const QString &mime)
 } // namespace
 #endif
 
+namespace
+{
+// By name when the name survives QString (the usual case); for names that
+// are not valid text, sniff the first bytes of the file instead.
+QMimeType
+mimeTypeOf(const QByteArray &path)
+{
+    QMimeDatabase db;
+    const QString text = QString::fromLocal8Bit(path);
+    if (text.toLocal8Bit() == path)
+        return db.mimeTypeForFile(text);
+
+    UniqueFd fd{::open(path.constData(), O_RDONLY | O_CLOEXEC)};
+    if (!fd)
+        return db.mimeTypeForName("application/octet-stream");
+    char buf[8192];
+    const ssize_t n = ::read(fd.get(), buf, sizeof buf);
+    return db.mimeTypeForData(QByteArray(buf, n > 0 ? int(n) : 0));
+}
+} // namespace
+
 PreviewPanel::PreviewPanel(QWidget *parent) : QStackedWidget(parent)
 {
     initUI();
@@ -108,7 +129,7 @@ PreviewPanel::initConnections()
 }
 
 void
-PreviewPanel::loadImageThumbnailAsync(const QString &path)
+PreviewPanel::loadImageThumbnailAsync(const QByteArray &path)
 {
     m_imagePath = path;
 
@@ -122,7 +143,7 @@ PreviewPanel::loadImageThumbnailAsync(const QString &path)
     m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
     {
         constexpr int maxDim = 2048; // enough for any reasonable panel size
-        QImageReader reader(path);
+        QImageReader reader(QString::fromLocal8Bit(path));
         reader.setAutoTransform(true); // honour EXIF rotation
         QSize size = reader.size();
         if (size.isValid() && (size.width() > maxDim || size.height() > maxDim))
@@ -136,7 +157,7 @@ PreviewPanel::loadImageThumbnailAsync(const QString &path)
 }
 
 void
-PreviewPanel::loadVideoThumbnailAsync(const QString &path)
+PreviewPanel::loadVideoThumbnailAsync(const QByteArray &path)
 {
 #ifdef NAVI_HAS_FFMPEG
     m_imagePath = path;
@@ -150,7 +171,7 @@ PreviewPanel::loadVideoThumbnailAsync(const QString &path)
 }
 
 void
-PreviewPanel::loadDocumentThumbnailAsync(const QString &path)
+PreviewPanel::loadDocumentThumbnailAsync(const QByteArray &path)
 {
 #ifdef NAVI_HAS_MUPDF
     m_imagePath = path;
@@ -179,7 +200,7 @@ PreviewPanel::showFileInfo()
 {
     showEmptyWidget();
     const QString mimeTypeName
-        = QMimeDatabase().mimeTypeForFile(m_path).name();
+        = mimeTypeOf(m_path).name();
     QString text = QString("File type: %1").arg(mimeTypeName);
     if (m_docEncrypted && *m_docEncrypted)
         text.prepend("Encrypted document (password required)\n");
@@ -187,7 +208,7 @@ PreviewPanel::showFileInfo()
 }
 
 void
-PreviewPanel::setPath(const QString &path)
+PreviewPanel::setPath(const QByteArray &path)
 {
     m_path = path;
     m_docEncrypted.reset();
@@ -198,13 +219,11 @@ PreviewPanel::setPath(const QString &path)
         return;
     }
 
-    QMimeDatabase mimeDatabase;
-    const QMimeType mimeType   = mimeDatabase.mimeTypeForFile(m_path);
-    const QString mimeTypeName = mimeType.name();
+    const QString mimeTypeName = mimeTypeOf(m_path).name();
 
     if (mimeTypeName.startsWith("text/"))
     {
-        UniqueFd fd{::open(m_path.toLocal8Bit().constData(),
+        UniqueFd fd{::open(m_path.constData(),
                            O_RDONLY | O_CLOEXEC)};
         if (!fd)
         {

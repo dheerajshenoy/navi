@@ -26,7 +26,7 @@ MarkList::initConnections()
             [this](QListWidgetItem *item)
     {
         if (item)
-            emit markActivated(item->text());
+            emit markActivated(item->data(Qt::UserRole).toByteArray());
     });
 
     // Delete: unmark the selected item (the model confirms via removeMark())
@@ -35,24 +35,34 @@ MarkList::initConnections()
     connect(del, &QShortcut::activated, this, [this]()
     {
         if (QListWidgetItem *item = m_listWidget->currentItem())
-            emit markRemoveRequested(item->text());
+            emit markRemoveRequested(item->data(Qt::UserRole).toByteArray());
     });
 }
 
-void
-MarkList::addMark(const QString &path)
+QListWidgetItem *
+MarkList::findItem(const QByteArray &path) const
 {
-    if (!m_listWidget->findItems(path, Qt::MatchExactly).isEmpty())
-        return;
-    auto *item = new QListWidgetItem(path, m_listWidget);
-    item->setToolTip(path);
+    for (int i = 0; i < m_listWidget->count(); ++i)
+        if (m_listWidget->item(i)->data(Qt::UserRole).toByteArray() == path)
+            return m_listWidget->item(i);
+    return nullptr;
 }
 
 void
-MarkList::removeMark(const QString &path)
+MarkList::addMark(const QByteArray &path)
 {
-    const auto items = m_listWidget->findItems(path, Qt::MatchExactly);
-    for (QListWidgetItem *item : items)
+    if (findItem(path))
+        return;
+    const QString text = QString::fromLocal8Bit(path);
+    auto *item         = new QListWidgetItem(text, m_listWidget);
+    item->setData(Qt::UserRole, path);
+    item->setToolTip(text);
+}
+
+void
+MarkList::removeMark(const QByteArray &path)
+{
+    if (QListWidgetItem *item = findItem(path))
         delete m_listWidget->takeItem(m_listWidget->row(item));
 }
 
