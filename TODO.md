@@ -28,17 +28,13 @@
 ## Essential Missing Features
 
 - File operations
-    - [ ] Create new file / folder (`:mkdir`, `:touch`)
     - [ ] Conflict handling on paste (overwrite / skip / rename / apply to all)
     - [ ] Progress display for copy / move / delete (with cancel)
     - [ ] Restore from trash
-    - [ ] Create symlinks / hardlinks and show link targets
     - [ ] Preserve permissions, ownership and timestamps on copy (option)
-    - [ ] Properties dialog (size, owner, permissions, timestamps, MIME type)
-    - [ ] Change permissions / ownership (`:chmod`, `:chown`)
+    - [x] Properties dialog (size, owner, permissions, timestamps, MIME type)
     - [ ] Compress to / extract from archives (zip, tar.*, 7z, rar)
     - [ ] Browse inside archives as folders
-    - [ ] Checksums (md5 / sha256) and file comparison
 - Navigation
     - [ ] Open new tab / duplicate tab / reopen closed tab, reorder tabs
     - [ ] Back / forward history per tab
