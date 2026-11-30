@@ -60,7 +60,7 @@
     - [ ] Remote filesystems (SFTP, SMB, FTP, MTP) via GVfs / KIO or built-in
     - [ ] Pass marked files to shell commands (`%f`, `%s` placeholders)
 - Configuration
-    - [ ] Config file (keybindings, colours, columns, defaults) with reload command
+    - [x] Config file (keybindings, colours, columns, defaults) with reload command
     - [ ] Built-in help / keybinding list (`:help`, `?`)
     - [ ] Remember session (tabs, paths) across restarts
     - [ ] Error reporting in UI (permission denied, disk full, failed operations)
