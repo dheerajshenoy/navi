@@ -355,10 +355,12 @@ Navi::Navi(const argparse::ArgumentParser &parser, QWidget *parent)
 void
 Navi::parseArgs(const argparse::ArgumentParser &parser)
 {
-    if (parser.is_used("path"))
+    if (parser.is_used("paths"))
     {
-        const std::string path = parser.get<std::string>("path");
-        m_initialPath          = QString::fromStdString(path);
+        const auto paths = parser.get<std::vector<std::string>>("paths");
+        m_initialPaths.reserve(paths.size());
+        for (const auto &p : paths)
+            m_initialPaths << QString::fromStdString(p);
     }
 }
 
@@ -368,7 +370,7 @@ Navi::initUI()
     QWidget *widget     = new QWidget();
     QVBoxLayout *layout = new QVBoxLayout();
     m_pathBar           = new PathBar(this);
-    m_previewPanel      = new PreviewPanel(this);
+    m_previewPanel      = new PreviewPanel(m_config, this);
     m_statusBar         = new StatusBar(this);
     m_searchBar         = new SearchBar(this);
     m_searchBar->hide();
@@ -396,7 +398,11 @@ Navi::initUI()
     // Keys go to the file list, not the tab bar
     m_tabWidget->tabBar()->setFocusPolicy(Qt::NoFocus);
 
-    addView(m_initialPath.isEmpty() ? QDir::homePath() : m_initialPath);
+    if (m_initialPaths.isEmpty())
+        m_initialPaths << QDir::currentPath();
+
+    for (const QString &path : m_initialPaths)
+        addView(path);
 
     // The window is not shown yet: focus the list once the event loop runs
     QTimer::singleShot(0, this, &Navi::focusView);

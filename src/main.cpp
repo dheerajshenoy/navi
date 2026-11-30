@@ -6,10 +6,11 @@
 void
 initArgs(argparse::ArgumentParser &parser)
 {
-    parser.add_argument("path")
-        .help("Path to the directory to navigate")
-        .default_value(std::string("."))
-        .metavar("PATH");
+    parser.add_argument("paths")
+        .help("Paths to the directory to navigate")
+        .metavar("PATH(s)")
+        .remaining()
+        .default_value(std::string("."));
 }
 
 int

@@ -83,7 +83,6 @@ private:
     void showFileProperties();
     void showContextMenu(View *view, const QPoint &pos);
 
-
     // File operations on explicit paths (paste and drag and drop share them)
     QStringList copyPaths(const QStringList &paths, const QString &dstDir);
     QStringList movePaths(const QStringList &paths, const QString &dstDir);
@@ -113,7 +112,7 @@ private:
     int m_searchCurrentIndex     = -1; // position in m_searchMatchIndexes
     int m_searchOriginRow        = -1; // row selected when '/' was pressed
     QModelIndexList m_searchMatchIndexes;
-    QString m_initialPath;
+    QStringList m_initialPaths; // initial paths from the command line
     void gotoRow(int row);
 
     QString m_lastSearchText; // term committed with Enter; used by n / N
