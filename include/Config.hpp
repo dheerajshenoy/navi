@@ -19,6 +19,7 @@ struct Config
         Size,
     };
 
+    int fileReadMaxBytes = 64 * 1024; // 64 KiB
     bool relativeNumbers = true;
     bool showIcons       = true;
     bool showHiddenFiles = false;

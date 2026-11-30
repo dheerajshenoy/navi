@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Config.hpp"
 #include "DocumentPage.hpp"
 
 #include <QFutureWatcher>
@@ -14,7 +15,7 @@ class PreviewPanel : public QStackedWidget
 {
     Q_OBJECT
 public:
-    PreviewPanel(QWidget *parent = nullptr);
+    PreviewPanel(const Config &config, QWidget *parent = nullptr);
     void setPath(const QString &path);
     void showEmptyWidget();
     void nextPage();
@@ -35,15 +36,16 @@ private:
     QString m_imagePath;        // path the in-flight image load is for
     QString m_fileContentsPath; // path the in-flight file contents load is for
     QString m_docPath;          // path the in-flight document load is for
-    QFutureWatcher<QImage> *m_imageWatcher = nullptr;
-    QFutureWatcher<DocumentPage> *m_docWatcher = nullptr;
+    QFutureWatcher<QImage> *m_imageWatcher         = nullptr;
+    QFutureWatcher<DocumentPage> *m_docWatcher     = nullptr;
     QFutureWatcher<QString> *m_fileContentsWatcher = nullptr;
 
+    const Config &m_config;
     QLabel *m_fileTypeLabel    = nullptr;
     QWidget *m_emptyWidget     = nullptr;
     QTextEdit *m_textEdit      = nullptr;
     ImageWidget *m_imageWidget = nullptr;
-    int m_currentPage = 0;
-    int m_pageCount   = 0;
-    bool m_isDjVu     = false; // current document is DjVu (else MuPDF)
+    int m_currentPage          = 0;
+    int m_pageCount            = 0;
+    bool m_isDjVu              = false; // current document is DjVu (else MuPDF)
 };
