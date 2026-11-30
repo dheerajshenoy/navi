@@ -31,6 +31,7 @@ TableView::TableView(QWidget *parent) : QTableView(parent)
     setAcceptDrops(true);
     setDragDropMode(QAbstractItemView::DragDrop);
     setDropIndicatorShown(false); // we highlight the folder row instead
+    horizontalHeader()->setVisible(false);
 }
 
 void
