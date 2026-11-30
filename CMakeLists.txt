@@ -35,6 +35,9 @@ endif()
 
 if (NAVI_ENABLE_MUPDF)
     pkg_check_modules(MUPDF IMPORTED_TARGET mupdf)
+    # RAR/7z comic books (cbr, cb7): MuPDF is usually built without
+    # libarchive, so they are unpacked here and handed over as a zip.
+    pkg_check_modules(LIBARCHIVE IMPORTED_TARGET libarchive)
 endif()
 
 
@@ -110,6 +113,10 @@ if (MUPDF_FOUND)
     target_sources(navi PRIVATE src/MuPDFThumbnailer.cpp)
     target_link_libraries(navi PRIVATE PkgConfig::MUPDF)
     target_compile_definitions(navi PRIVATE NAVI_HAS_MUPDF)
+    if (LIBARCHIVE_FOUND)
+        target_link_libraries(navi PRIVATE PkgConfig::LIBARCHIVE)
+        target_compile_definitions(navi PRIVATE HAVE_LIBARCHIVE)
+    endif()
 endif()
 
 if (DJVU_FOUND)

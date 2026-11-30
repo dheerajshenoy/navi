@@ -45,6 +45,8 @@ isMuPdfDocument(const QString &mime)
         "application/epub+zip",
         "application/vnd.comicbook+zip",
         "application/x-cbz",
+        "application/x-cbt",
+        "application/x-cb7",
         "application/xps",
         "application/vnd.ms-xpsdocument",
         "application/oxps",
@@ -52,6 +54,7 @@ isMuPdfDocument(const QString &mime)
         "application/x-fictionbook+xml",
         "application/x-mobipocket-ebook",
         "application/x-mobi8-ebook",
+        "application/vnd.comicbook-rar",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -72,7 +75,8 @@ isTextDocument(const QString &mime)
 } // namespace
 #endif
 
-PreviewPanel::PreviewPanel(QWidget *parent) : QStackedWidget(parent)
+PreviewPanel::PreviewPanel(const Config &config, QWidget *parent)
+    : m_config(config), QStackedWidget(parent)
 {
     initUI();
     initConnections();
@@ -249,7 +253,8 @@ PreviewPanel::loadFileContentsAsync(const QString &path)
 {
     m_fileContentsPath = path;
 
-    m_fileContentsWatcher->setFuture(QtConcurrent::run([path]()
+    m_fileContentsWatcher->setFuture(
+        QtConcurrent::run([path, maxBytes = m_config.fileReadMaxBytes]()
     {
         UniqueFd fd{
             ::open(path.toLocal8Bit().constData(), O_RDONLY | O_CLOEXEC)};
@@ -258,7 +263,7 @@ PreviewPanel::loadFileContentsAsync(const QString &path)
             return QString();
         }
 
-        QByteArray buf(64 * 1024, Qt::Uninitialized);
+        QByteArray buf(maxBytes, Qt::Uninitialized);
         ssize_t n;
         do
             n = ::read(fd.get(), buf.data(), size_t(buf.size()));
@@ -315,8 +320,14 @@ PreviewPanel::setPath(const QString &path)
     const QString mimeTypeName = mimeType.name();
 
 #ifdef NAVI_HAS_MUPDF
-    if (isMuPdfDocument(mimeTypeName))
+    // Comic archives have no content marker (a cbt is a plain tar, a cbz a
+    // plain zip), so the MIME database can't tell them apart: go by suffix.
+    const QString suffix = QFileInfo(m_path).suffix().toLower();
+    const bool isComic   = suffix == "cbz" || suffix == "cbt"
+                         || suffix == "cbr" || suffix == "cb7";
+    if (isComic || isMuPdfDocument(mimeTypeName))
     {
+        qDebug() << "MuPDF document detected:" << mimeTypeName;
         loadMuPDFThumbnailAsync(m_path);
     }
     else
