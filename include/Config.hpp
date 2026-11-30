@@ -19,6 +19,7 @@ struct Config
         Size,
     };
 
+    bool relativeNumbers = true;
     bool showIcons       = true;
     bool showHiddenFiles = false;
     bool showSymlinks    = false;

@@ -145,7 +145,12 @@ Model::headerData(int section, Qt::Orientation orientation, int role) const
         return m_markColor;
 
     if (role == Qt::DisplayRole)
-        return section + 1;
+    {
+        if (!m_config.relativeNumbers || m_currentRow < 0)
+            return section + 1;
+        const int d = qAbs(section - m_currentRow);
+        return d == 0 ? section + 1 : d;
+    }
 
     return QAbstractItemModel::headerData(section, orientation, role);
 }
@@ -501,4 +506,14 @@ Model::cachedIcon(const QString &key, const QString &name,
         it = m_iconCache.insert(
             key, QIcon::fromTheme(name, QIcon::fromTheme(fallback)));
     return *it;
+}
+
+void
+Model::setCurrentRow(int row)
+{
+    if (row == m_currentRow)
+        return;
+    m_currentRow = row;
+    if (!m_entries.empty())
+        emit headerDataChanged(Qt::Vertical, 0, int(m_entries.size()) - 1);
 }

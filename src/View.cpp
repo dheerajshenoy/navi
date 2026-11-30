@@ -18,4 +18,9 @@ View::View(const Config &config, QWidget *parent)
 
     setFocusProxy(m_tableView);
     setContextMenuPolicy(Qt::CustomContextMenu);
+
+    connect(m_tableView->selectionModel(),
+            &QItemSelectionModel::currentRowChanged, this,
+            [this](const QModelIndex &cur, const QModelIndex &)
+    { m_model->setCurrentRow(cur.row()); });
 }

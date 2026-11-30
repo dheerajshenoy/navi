@@ -109,6 +109,8 @@ public:
     void setMarkOperation(Operation op);
     void reload();
 
+    void setCurrentRow(int row);
+
 signals:
     void dirLoaded();
     void rowReady(int row);
@@ -145,6 +147,6 @@ private:
     QColor m_markColor              = QColor(0, 255, 0, 64);
     QFileSystemWatcher *m_fsWatcher = nullptr;
     QTimer *m_reloadTimer           = nullptr;
-
+    int m_currentRow                = -1;
     mutable QHash<QString, QIcon> m_iconCache; // keyed by mime name or "dir"
 };

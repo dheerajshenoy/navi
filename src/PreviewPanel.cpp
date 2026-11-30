@@ -55,10 +55,20 @@ isMuPdfDocument(const QString &mime)
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "text/html",
+        "text/markdown",
     };
     // clang-format on
     return mimes.contains(mime);
 }
+
+bool
+isTextDocument(const QString &mime)
+{
+    return mime.startsWith("text/") || mime == "application/json"
+           || mime == "application/xml";
+}
+
 } // namespace
 #endif
 
@@ -304,7 +314,14 @@ PreviewPanel::setPath(const QString &path)
     const QMimeType mimeType   = mimeDatabase.mimeTypeForFile(m_path);
     const QString mimeTypeName = mimeType.name();
 
-    if (mimeTypeName.startsWith("text/"))
+#ifdef NAVI_HAS_MUPDF
+    if (isMuPdfDocument(mimeTypeName))
+    {
+        loadMuPDFThumbnailAsync(m_path);
+    }
+    else
+#endif
+        if (isTextDocument(mimeTypeName))
     {
         loadFileContentsAsync(m_path);
     }
@@ -325,12 +342,6 @@ PreviewPanel::setPath(const QString &path)
     {
         loadImageThumbnailAsync(m_path);
     }
-#ifdef NAVI_HAS_MUPDF
-    else if (isMuPdfDocument(mimeTypeName))
-    {
-        loadMuPDFThumbnailAsync(m_path);
-    }
-#endif
     else
     {
         showFileInfo();
