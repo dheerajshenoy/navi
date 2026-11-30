@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ArchivePreview.hpp"
 #include "Config.hpp"
 #include "DocumentPage.hpp"
 
@@ -7,6 +8,7 @@
 #include <QImage>
 #include <QStackedWidget>
 
+class QTreeWidget;
 class ImageWidget;
 class QTextEdit;
 class QLabel;
@@ -31,14 +33,18 @@ private:
     void loadDjVuThumbnailAsync(const QString &path, int pageNum = 0);
     void loadDocumentPageAsync(int pageNum);
     void loadFileContentsAsync(const QString &path);
+    void loadArchiveContentsAsync(const QString &path);
+    void populateArchiveTree(const ArchivePreview &preview);
 
     QString m_path;
     QString m_imagePath;        // path the in-flight image load is for
     QString m_fileContentsPath; // path the in-flight file contents load is for
     QString m_docPath;          // path the in-flight document load is for
-    QFutureWatcher<QImage> *m_imageWatcher         = nullptr;
-    QFutureWatcher<DocumentPage> *m_docWatcher     = nullptr;
-    QFutureWatcher<QString> *m_fileContentsWatcher = nullptr;
+    QString m_archivePath;      // path the in-flight archive load is for
+    QFutureWatcher<QImage> *m_imageWatcher                   = nullptr;
+    QFutureWatcher<DocumentPage> *m_docWatcher               = nullptr;
+    QFutureWatcher<QString> *m_fileContentsWatcher           = nullptr;
+    QFutureWatcher<ArchivePreview> *m_archiveContentsWatcher = nullptr;
 
     const Config &m_config;
     QLabel *m_fileTypeLabel    = nullptr;
@@ -48,4 +54,7 @@ private:
     int m_currentPage          = 0;
     int m_pageCount            = 0;
     bool m_isDjVu              = false; // current document is DjVu (else MuPDF)
+#ifdef NAVI_HAS_LIBARCHIVE
+    QTreeWidget *m_archiveTreeWidget = nullptr;
+#endif
 };

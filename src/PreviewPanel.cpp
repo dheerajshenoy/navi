@@ -14,6 +14,12 @@
 #include "ImageWidget.hpp"
 #include "UniqueFd.hpp"
 
+#ifdef NAVI_HAS_LIBARCHIVE
+    #include <QTreeWidget>
+    #include <archive.h>
+    #include <archive_entry.h>
+#endif
+
 #include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
@@ -72,6 +78,36 @@ isTextDocument(const QString &mime)
            || mime == "application/xml";
 }
 
+[[maybe_unused]] bool
+isComicArchive(const QString &path)
+{
+    // Comic archives have no content marker (a cbt is a plain tar, a cbz a
+    // plain zip), so the MIME database can't tell them apart: go by suffix.
+    static const QStringList suffixes = {"cbz", "cbt", "cbr", "cb7"};
+    return suffixes.contains(QFileInfo(path).suffix().toLower());
+}
+
+[[maybe_unused]] bool
+isArchive(const QString &mimeName)
+{
+    static const QStringList types = {
+        "application/zip",
+        "application/x-tar",
+        "application/x-compressed-tar",       // .tar.gz
+        "application/x-bzip2-compressed-tar", // .tar.bz2
+        "application/x-xz-compressed-tar",    // .tar.xz
+        "application/x-zstd-compressed-tar",  // .tar.zst
+        "application/x-7z-compressed",
+        "application/vnd.rar", // newer shared-mime-info
+        "application/x-rar",   // older name
+        "application/x-cpio",
+        "application/x-iso9660-image",
+        "application/vnd.comicbook+zip", // comics, when built without MuPDF
+        "application/vnd.comicbook-rar",
+    };
+    return types.contains(mimeName);
+}
+
 } // namespace
 #endif
 
@@ -97,9 +133,12 @@ PreviewPanel::initUI()
     layout->addWidget(m_fileTypeLabel);
     m_emptyWidget->setLayout(layout);
 
+    m_archiveTreeWidget = new QTreeWidget(this);
+
     addWidget(m_emptyWidget);
     addWidget(m_textEdit);
     addWidget(m_imageWidget);
+    addWidget(m_archiveTreeWidget);
 }
 
 void
@@ -159,6 +198,37 @@ PreviewPanel::initConnections()
         m_pageCount = docpage.pageCount;
         setCurrentWidget(m_imageWidget);
     });
+
+#ifdef NAVI_HAS_LIBARCHIVE
+    m_archiveContentsWatcher = new QFutureWatcher<ArchivePreview>(this);
+    connect(m_archiveContentsWatcher, &QFutureWatcher<ArchivePreview>::finished,
+            this, [this]()
+    {
+        // Selection moved on while reading: drop the result
+        if (m_archivePath != m_path)
+            return;
+
+        const ArchivePreview preview = m_archiveContentsWatcher->result();
+        if (!preview.error.isEmpty())
+        {
+            showFileInfo();
+            return;
+        }
+
+        m_archiveTreeWidget->clear();
+
+        for (const ArchiveEntry &entry : preview.entries)
+        {
+            QTreeWidgetItem *item = new QTreeWidgetItem();
+            item->setText(0, entry.path);
+            item->setText(1,
+                          entry.isDir ? "<dir>" : QString::number(entry.size));
+            m_archiveTreeWidget->addTopLevelItem(item);
+        }
+
+        setCurrentWidget(m_archiveTreeWidget);
+    });
+#endif
 }
 
 void
@@ -315,48 +385,54 @@ PreviewPanel::setPath(const QString &path)
         return;
     }
 
-    QMimeDatabase mimeDatabase;
-    const QMimeType mimeType   = mimeDatabase.mimeTypeForFile(m_path);
-    const QString mimeTypeName = mimeType.name();
+    const QString mimeName = QMimeDatabase().mimeTypeForFile(m_path).name();
 
 #ifdef NAVI_HAS_MUPDF
-    // Comic archives have no content marker (a cbt is a plain tar, a cbz a
-    // plain zip), so the MIME database can't tell them apart: go by suffix.
-    const QString suffix = QFileInfo(m_path).suffix().toLower();
-    const bool isComic   = suffix == "cbz" || suffix == "cbt"
-                         || suffix == "cbr" || suffix == "cb7";
-    if (isComic || isMuPdfDocument(mimeTypeName))
+    if (isComicArchive(m_path) || isMuPdfDocument(mimeName))
     {
-        qDebug() << "MuPDF document detected:" << mimeTypeName;
         loadMuPDFThumbnailAsync(m_path);
-    }
-    else
-#endif
-        if (isTextDocument(mimeTypeName))
-    {
-        loadFileContentsAsync(m_path);
-    }
-#ifdef NAVI_HAS_FFMPEG
-    else if (mimeTypeName.startsWith("video/"))
-    {
-        loadVideoThumbnailAsync(m_path);
+        return;
     }
 #endif
+
 #ifdef NAVI_HAS_DJVU
-    else if (mimeTypeName.startsWith("image/vnd.djvu"))
+    if (mimeName.startsWith("image/vnd.djvu"))
     {
         m_isDjVu = true;
         loadDjVuThumbnailAsync(m_path);
+        return;
     }
 #endif
-    else if (mimeTypeName.startsWith("image/"))
+
+    if (mimeName.startsWith("image/"))
     {
         loadImageThumbnailAsync(m_path);
+        return;
     }
-    else
+
+#ifdef NAVI_HAS_FFMPEG
+    if (mimeName.startsWith("video/"))
     {
-        showFileInfo();
+        loadVideoThumbnailAsync(m_path);
+        return;
     }
+#endif
+
+#ifdef NAVI_HAS_LIBARCHIVE
+    if (isArchive(mimeName))
+    {
+        loadArchiveContentsAsync(m_path);
+        return;
+    }
+#endif
+
+    if (isTextDocument(mimeName))
+    {
+        loadFileContentsAsync(m_path);
+        return;
+    }
+
+    showFileInfo();
 }
 
 void
@@ -391,4 +467,111 @@ PreviewPanel::prevPage()
             loadDocumentPageAsync(m_currentPage);
         }
     }
+}
+
+void
+PreviewPanel::loadArchiveContentsAsync(const QString &path)
+{
+#ifdef NAVI_HAS_LIBARCHIVE
+    m_archivePath = path;
+
+    m_archiveContentsWatcher->setFuture(
+        QtConcurrent::run([path]() -> ArchivePreview
+    {
+        ArchivePreview ap;
+        UniqueFd fd{
+            ::open(path.toLocal8Bit().constData(), O_RDONLY | O_CLOEXEC)};
+        if (!fd)
+        {
+            return ap;
+        }
+
+        archive *a = archive_read_new();
+        if (!a)
+        {
+            return ap;
+        }
+        archive_read_support_format_all(a);
+        archive_read_support_filter_all(a);
+
+        if (archive_read_open_fd(a, fd.get(), 10240) != ARCHIVE_OK)
+        {
+            archive_read_free(a);
+            return ap;
+        }
+
+        archive_entry *entry = nullptr;
+        while (ap.entries.size() < 50
+               && archive_read_next_header(a, &entry) == ARCHIVE_OK)
+        {
+            ArchiveEntry e;
+            e.path  = QString(archive_entry_pathname_utf8(entry)
+                                  ? archive_entry_pathname_utf8(entry)
+                                  : archive_entry_pathname(entry));
+            e.size  = archive_entry_size(entry);
+            e.isDir = archive_entry_filetype(entry) == AE_IFDIR;
+            ap.entries.push_back(e);
+            archive_read_data_skip(a);
+        }
+
+        archive_read_close(a);
+        archive_read_free(a);
+
+        return ap;
+    }));
+#endif
+}
+
+void
+PreviewPanel::populateArchiveTree(const ArchivePreview &preview)
+{
+#ifdef NAVI_HAS_LIBARCHIVE
+    m_archiveTreeWidget->clear();
+    QHash<QString, QTreeWidgetItem *> dirs; // dir path -> item
+
+    // Returns the item for a directory, creating missing parents on the way.
+    std::function<QTreeWidgetItem *(const QString &)> dirItem
+        = [&](const QString &dirPath) -> QTreeWidgetItem *
+    {
+        if (dirPath.isEmpty())
+            return nullptr; // top level
+        if (auto it = dirs.find(dirPath); it != dirs.end())
+            return *it;
+
+        const int slash = dirPath.lastIndexOf('/');
+        auto *parent    = dirItem(slash < 0 ? QString() : dirPath.left(slash));
+        const QString name = dirPath.mid(slash + 1);
+
+        auto *item = parent ? new QTreeWidgetItem(parent)
+                            : new QTreeWidgetItem(m_archiveTreeWidget);
+        item->setText(0, name);
+        item->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
+        dirs.insert(dirPath, item);
+        return item;
+    };
+
+    for (const ArchiveEntry &e : preview.entries)
+    {
+        QString path = e.path;
+        if (path.endsWith('/'))
+            path.chop(1);
+
+        if (e.isDir)
+        {
+            dirItem(path);
+            continue;
+        }
+
+        const int slash = path.lastIndexOf('/');
+        auto *parent    = dirItem(slash < 0 ? QString() : path.left(slash));
+        auto *item      = parent ? new QTreeWidgetItem(parent)
+                                 : new QTreeWidgetItem(m_archiveTreeWidget);
+        item->setText(0, path.mid(slash + 1));
+        item->setText(1, QLocale().formattedDataSize(e.size));
+        item->setIcon(0, style()->standardIcon(QStyle::SP_FileIcon));
+    }
+
+    if (preview.truncated)
+        new QTreeWidgetItem(m_archiveTreeWidget, {QStringLiteral("…")});
+#endif
 }

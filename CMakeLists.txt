@@ -13,6 +13,7 @@ option(NAVI_ENABLE_MUPDF "Document thumbnails via MuPDF" ON)
 option(NAVI_ENABLE_FFMPEG "Video thumbnails via FFmpeg" ON)
 option(NAVI_ENABLE_IMAGEMAGICK "Image thumbnails via ImageMagick" ON)
 option(NAVI_ENABLE_DJVU "DjVu document thumbnails via DjVuLibre" ON)
+option(NAVI_ENABLE_LIBARCHIVE "Support for comic book archives (cbr, cb7) via libarchive" ON)
 
 include(GNUInstallDirs)
 
@@ -31,6 +32,11 @@ endif()
 if (NAVI_ENABLE_IMAGEMAGICK)
     find_package(ImageMagick COMPONENTS Magick++ REQUIRED)
     pkg_check_modules(IMAGEMAGICK IMPORTED_TARGET Magick++)
+endif()
+
+if (NAVI_ENABLE_LIBARCHIVE)
+    find_package(LibArchive REQUIRED)
+    pkg_check_modules(LIBARCHIVE IMPORTED_TARGET libarchive)
 endif()
 
 if (NAVI_ENABLE_MUPDF)
@@ -124,6 +130,12 @@ if (DJVU_FOUND)
     target_sources(navi PRIVATE src/DjVuThumbnailer.cpp)
     target_link_libraries(navi PRIVATE PkgConfig::DJVU)
     target_compile_definitions(navi PRIVATE NAVI_HAS_DJVU)
+endif()
+
+if (NAVI_ENABLE_LIBARCHIVE AND LIBARCHIVE_FOUND)
+    message(STATUS "libarchive found: archive preview support enabled")
+    target_link_libraries(navi PRIVATE PkgConfig::LIBARCHIVE)
+    target_compile_definitions(navi PRIVATE NAVI_HAS_LIBARCHIVE)
 endif()
 
 install(TARGETS ${PROJECT_NAME}
