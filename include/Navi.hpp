@@ -4,9 +4,11 @@
 #include "Operation.hpp"
 #include "argparse.hpp"
 
+#include <QFutureWatcher>
 #include <QList>
 #include <QMainWindow>
 #include <QPointer>
+#include <atomic>
 #include <unordered_map>
 
 class View;
@@ -26,6 +28,7 @@ class Navi : public QMainWindow
 {
 public:
     Navi(const argparse::ArgumentParser &parser, QWidget *parent = nullptr);
+    ~Navi() override;
 
     bool visualSelectionMode() const
     {
@@ -84,8 +87,9 @@ private:
     void showContextMenu(View *view, const QPoint &pos);
 
     // File operations on explicit paths (paste and drag and drop share them)
-    QStringList copyPaths(const QStringList &paths, const QString &dstDir);
-    QStringList movePaths(const QStringList &paths, const QString &dstDir);
+    void startJob(Operation op, const QStringList &paths,
+                  const QString &dstDir);
+    void onJobFinished();
     void startDrag(View *view);
     void handleDrop(const QStringList &paths, const QString &dstDir,
                     Qt::DropAction action);
@@ -124,7 +128,9 @@ private:
     std::unordered_map<QString,
                        std::function<void(int count, const QString &args)>>
         m_commandMap;
-    Operation m_pendingOp = Operation::None;
+    Operation m_pendingOp                     = Operation::None;
+    QFutureWatcher<QStringList> *m_jobWatcher = nullptr;
+    std::atomic<bool> m_jobCancel{false};
 
     Config m_config;
 

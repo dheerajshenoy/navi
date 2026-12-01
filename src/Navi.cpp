@@ -16,10 +16,12 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDrag>
+#include <QElapsedTimer>
 #include <QFontMetrics>
 #include <QInputDialog>
 #include <QKeyEvent>
@@ -27,16 +29,18 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
-#include <QPushButton>
 #include <QPainter>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QSplitter>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrent>
+#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <dirent.h>
@@ -116,10 +120,13 @@ createFileExclusive(const QString &path, const QByteArray &data)
     return true;
 }
 
+// Returns false to abort the copy
+using Progress = std::function<bool(off_t, off_t)>;
+
 // Plain read/write copy, continuing from the current file offsets
 bool
 copy_read_write(int src, int dst, off_t done, off_t total,
-                const std::function<void(off_t, off_t)> &on_progress)
+                const Progress &on_progress)
 {
     std::vector<char> buf(1 << 20); // 1 MiB
     while (done < total)
@@ -146,14 +153,17 @@ copy_read_write(int src, int dst, off_t done, off_t total,
             off += w;
         }
         done += n;
-        on_progress(done, total);
+        if (!on_progress(done, total))
+        {
+            errno = ECANCELED;
+            return false;
+        }
     }
     return done == total;
 }
 
 bool
-copy_with_progress(int src, int dst, off_t total,
-                   const std::function<void(off_t, off_t)> &on_progress)
+copy_with_progress(int src, int dst, off_t total, const Progress &on_progress)
 {
     constexpr size_t CHUNK = 16 * 1024 * 1024; // 16 MiB
     off_t done             = 0;
@@ -173,7 +183,11 @@ copy_with_progress(int src, int dst, off_t total,
         if (n == 0)
             break; // source shrank / EOF
         done += n;
-        on_progress(done, total);
+        if (!on_progress(done, total))
+        {
+            errno = ECANCELED;
+            return false;
+        }
     }
     return done == total;
 }
@@ -182,7 +196,7 @@ copy_with_progress(int src, int dst, off_t total,
 // destination file and returns false.
 bool
 copyOneFile(const QString &srcPath, const QString &dstPath,
-            const std::function<void(off_t, off_t)> &onProgress, OpError &error)
+            const Progress &onProgress, OpError &error)
 {
     const QByteArray srcC = srcPath.toLocal8Bit();
     const QByteArray dstC = dstPath.toLocal8Bit();
@@ -245,7 +259,7 @@ copyOneFile(const QString &srcPath, const QString &dstPath,
 
 bool
 moveOneFile(const QString &srcPath, const QString &dstPath,
-            const std::function<void(off_t, off_t)> &onProgress, OpError &error)
+            const Progress &onProgress, OpError &error)
 {
     const QByteArray srcC = srcPath.toLocal8Bit();
     const QByteArray dstC = dstPath.toLocal8Bit();
@@ -324,8 +338,8 @@ trashOneFile(const QString &srcPath, QString &error)
     }
 
     OpError moveErr;
-    if (!moveOneFile(absPath, filesDir + '/' + name, [](off_t, off_t) {},
-                     moveErr))
+    if (!moveOneFile(absPath, filesDir + '/' + name,
+                     [](off_t, off_t) { return true; }, moveErr))
     {
         error = moveErr.msg;
         ::unlink(infoPath.toLocal8Bit().constData());
@@ -446,29 +460,56 @@ askError(QWidget *parent, const QString &src, const QString &msg,
     return ErrorAction::Cancel;
 }
 
-// Runs `op(src, dst, err)` for each path into `dstDir`, asking the user how to
-// proceed on name conflicts and other errors. Returns one message per file that
-// failed or was skipped because of an error (user-chosen conflict skips are
-// not failures).
+struct BatchHooks
+{
+    std::function<Conflict(const QString &dst, bool canOverwrite, bool *all)>
+        askConflict;
+    std::function<ErrorAction(const QString &src, const QString &msg,
+                              bool *all)>
+        askError;
+    std::function<void(int index, int count, const QString &name)> onFile;
+    std::function<void(off_t done, off_t total)> onProgress;
+    const std::atomic<bool> *cancel = nullptr;
+};
+
+// Runs `op(src, dst, progress, err)` for each path into `dstDir`, asking the
+// user how to proceed on name conflicts and other errors. Returns one message
+// per file that failed (user-chosen conflict skips are not failures). Meant to
+// run on a worker thread: the hooks do any cross-thread work.
 template <class Op>
 QStringList
-runBatch(QWidget *parent, const QStringList &paths, const QString &dstDir,
-         Op op)
+runBatch(const QStringList &paths, const QString &dstDir,
+         const BatchHooks &hooks, Op op)
 {
     const QDir dir(dstDir);
     QStringList failures;
     Conflict conflictPolicy = Conflict::Ask;
     ErrorAction errorPolicy = ErrorAction::Ask;
 
+    const Progress progress = [&hooks](off_t done, off_t total)
+    {
+        if (hooks.cancel->load())
+            return false;
+        hooks.onProgress(done, total);
+        return true;
+    };
+
+    int index = 0;
     for (const QString &src : paths)
     {
+        if (hooks.cancel->load())
+            break;
+        hooks.onFile(++index, int(paths.size()), baseName(src));
         QString dst = dir.filePath(baseName(src));
 
         for (;;)
         {
             OpError e;
-            if (op(src, dst, e))
+            if (op(src, dst, progress, e))
                 break;
+
+            if (e.err == ECANCELED)
+                return failures;
 
             if (e.err == EEXIST)
             {
@@ -476,7 +517,7 @@ runBatch(QWidget *parent, const QStringList &paths, const QString &dstDir,
                 if (c == Conflict::Ask)
                 {
                     bool all = false;
-                    c = askConflict(parent, dst, !isSameFile(src, dst), &all);
+                    c = hooks.askConflict(dst, !isSameFile(src, dst), &all);
                     if (all && c != Conflict::Cancel)
                         conflictPolicy = c;
                 }
@@ -506,7 +547,7 @@ runBatch(QWidget *parent, const QStringList &paths, const QString &dstDir,
             if (a == ErrorAction::Ask)
             {
                 bool all = false;
-                a        = askError(parent, src, e.msg, &all);
+                a        = hooks.askError(src, e.msg, &all);
                 if (all && a != ErrorAction::Cancel)
                     errorPolicy = a;
             }
@@ -933,6 +974,7 @@ Navi::initShortcuts()
     files("y", "copy");
     files("x", "move");
     files("p", "paste");
+    files("<C-c>", "cancel_job");
     files("d", "trash");
     files("D", "delete");
 
@@ -1291,29 +1333,117 @@ Navi::paste()
     }
 }
 
-// Copy `paths` into `dstDir`. Returns one message per failure.
-QStringList
-Navi::copyPaths(const QStringList &paths, const QString &dstDir)
+Navi::~Navi()
 {
-    const QStringList failures = runBatch(
-        this, paths, dstDir,
-        [](const QString &src, const QString &dst, OpError &e)
-        { return copyOneFile(src, dst, [](off_t, off_t) {}, e); });
-    if (!failures.isEmpty())
-        qWarning().noquote() << "Copy failed for:\n  " << failures.join("\n  ");
-    return failures;
+    if (!m_jobWatcher || !m_jobWatcher->isRunning())
+        return;
+    m_jobWatcher->disconnect();
+    m_jobCancel = true;
+    // The worker may be waiting on a prompt that only the event loop answers
+    while (m_jobWatcher->isRunning())
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 20);
 }
 
-QStringList
-Navi::movePaths(const QStringList &paths, const QString &dstDir)
+// Copies or moves `paths` into `dstDir` on a worker thread. Prompts (name
+// conflicts, errors) are shown from the GUI thread while the worker waits.
+void
+Navi::startJob(Operation op, const QStringList &paths, const QString &dstDir)
 {
-    const QStringList failures = runBatch(
-        this, paths, dstDir,
-        [](const QString &src, const QString &dst, OpError &e)
-        { return moveOneFile(src, dst, [](off_t, off_t) {}, e); });
+    if (m_jobWatcher && m_jobWatcher->isRunning())
+    {
+        m_statusBar->showMessage("A file operation is already running", 3000);
+        return;
+    }
+    if (!m_jobWatcher)
+    {
+        m_jobWatcher = new QFutureWatcher<QStringList>(this);
+        connect(m_jobWatcher, &QFutureWatcher<QStringList>::finished, this,
+                [this]() { onJobFinished(); });
+    }
+    m_jobCancel = false;
+
+    const QString verb = op == Operation::Move ? QStringLiteral("Moving")
+                                               : QStringLiteral("Copying");
+    const auto post    = [this](const QString &text)
+    {
+        QMetaObject::invokeMethod(this, [this, text]()
+        { m_statusBar->showMessage(text); }, Qt::QueuedConnection);
+    };
+
+    // Touched only by the worker thread
+    struct Status
+    {
+        QString label;
+        QElapsedTimer timer;
+    };
+    auto status = std::make_shared<Status>();
+    status->timer.start();
+
+    BatchHooks hooks;
+    hooks.cancel      = &m_jobCancel;
+    hooks.askConflict = [this](const QString &dst, bool canOverwrite, bool *all)
+    {
+        Conflict c = Conflict::Cancel;
+        QMetaObject::invokeMethod(this, [&]()
+        {
+            if (!m_jobCancel)
+                c = askConflict(this, dst, canOverwrite, all);
+        }, Qt::BlockingQueuedConnection);
+        return c;
+    };
+    hooks.askError = [this](const QString &src, const QString &msg, bool *all)
+    {
+        ErrorAction a = ErrorAction::Cancel;
+        QMetaObject::invokeMethod(this, [&]()
+        {
+            if (!m_jobCancel)
+                a = askError(this, src, msg, all);
+        }, Qt::BlockingQueuedConnection);
+        return a;
+    };
+    hooks.onFile = [post, status, verb](int i, int n, const QString &name)
+    {
+        status->label
+            = QStringLiteral("%1 %2/%3: %4").arg(verb).arg(i).arg(n).arg(name);
+        post(status->label);
+    };
+    hooks.onProgress = [post, status](off_t done, off_t total)
+    {
+        if (status->timer.elapsed() < 100)
+            return;
+        status->timer.restart();
+        const int pct = total > 0 ? int(done * 100 / total) : 0;
+        post(QStringLiteral("%1 (%2%)").arg(status->label).arg(pct));
+    };
+
+    m_jobWatcher->setFuture(
+        QtConcurrent::run([op, paths, dstDir, hooks]() -> QStringList
+    {
+        if (op == Operation::Move)
+            return runBatch(paths, dstDir, hooks,
+                            [](const QString &src, const QString &dst,
+                               const Progress &p, OpError &e)
+            { return moveOneFile(src, dst, p, e); });
+        return runBatch(paths, dstDir, hooks,
+                        [](const QString &src, const QString &dst,
+                           const Progress &p, OpError &e)
+        { return copyOneFile(src, dst, p, e); });
+    }));
+}
+
+void
+Navi::onJobFinished()
+{
+    const QStringList failures = m_jobWatcher->result();
+    reloadKeepCursor();
+
+    if (m_jobCancel)
+        m_statusBar->showMessage("Cancelled", 3000);
+    else
+        m_statusBar->clearMessage();
+
     if (!failures.isEmpty())
-        qWarning().noquote() << "Move failed for:\n  " << failures.join("\n  ");
-    return failures;
+        QMessageBox::warning(this, "Operation failed", failures.join("\n"));
 }
 
 void
@@ -1328,8 +1458,7 @@ Navi::copyOperation()
     if (markedFiles.isEmpty())
         return;
 
-    copyPaths(markedFiles, model()->path());
-    reloadKeepCursor();
+    startJob(Operation::Copy, markedFiles, model()->path());
     src->model()->clearMarks();
 }
 
@@ -1343,9 +1472,8 @@ Navi::moveOperation()
     if (markedFiles.isEmpty())
         return;
 
-    movePaths(markedFiles, model()->path());
+    startJob(Operation::Move, markedFiles, model()->path());
     src->model()->clearMarks();
-    reloadKeepCursor();
 }
 
 // Begin dragging the marked files, or the highlighted one if nothing is marked
@@ -1420,12 +1548,8 @@ Navi::handleDrop(const QStringList &paths, const QString &dstDir,
         action = sameFs ? Qt::MoveAction : Qt::CopyAction;
     }
 
-    if (action == Qt::MoveAction)
-        movePaths(todo, dstDir);
-    else
-        copyPaths(todo, dstDir);
-
-    reloadKeepCursor();
+    startJob(action == Qt::MoveAction ? Operation::Move : Operation::Copy, todo,
+             dstDir);
 }
 
 void
@@ -1715,6 +1839,15 @@ Navi::initCommandMap()
         model()->setMarkOperation(Operation::Copy);
     };
 
+    m_commandMap["cancel_job"] = [this](int, const QString &)
+    {
+        if (m_jobWatcher && m_jobWatcher->isRunning())
+        {
+            m_jobCancel = true;
+            m_statusBar->showMessage("Cancelling...");
+        }
+    };
+
     m_commandMap["paste"] = [this](int count, const QString &)
     {
         (void)count;
@@ -1932,7 +2065,8 @@ Navi::rename()
         const QString newPath = QDir(model()->path()).filePath(newName);
 
         OpError error;
-        if (!moveOneFile(oldPath, newPath, [](off_t, off_t) {}, error))
+        if (!moveOneFile(oldPath, newPath, [](off_t, off_t) { return true; },
+                         error))
         {
             QMessageBox::warning(
                 this, "Rename Failed",
