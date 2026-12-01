@@ -40,10 +40,28 @@ public:
         return m_path;
     }
 
+    void goForward();
+    void goBack();
+
+    bool canGoBack() const
+    {
+        return m_folderHistoryIndex > 0;
+    }
+
+    bool canGoForward() const
+    {
+        return m_folderHistoryIndex + 1 < int(m_folderHistory.size());
+    }
+
+    bool canGoUp() const
+    {
+        return !m_path.isEmpty() && m_path != "/";
+    }
+
     void gotoParent(const QModelIndex &hlIndex = QModelIndex());
     void gotoChild(const QModelIndex &index = QModelIndex());
 
-    void setPath(const QString &path, const QString &select = QString());
+    void setPath(const QString &path, const QString &select = QString(), bool addToHistory = true);
     QModelIndex index(int row, int column,
                       const QModelIndex &parent = QModelIndex()) const override;
     QModelIndex parent(const QModelIndex &index) const override;
@@ -149,4 +167,6 @@ private:
     QTimer *m_reloadTimer           = nullptr;
     int m_currentRow                = -1;
     mutable QHash<QString, QIcon> m_iconCache; // keyed by mime name or "dir"
+    int m_folderHistoryIndex = -1;
+    std::vector<QString> m_folderHistory;
 };

@@ -1,6 +1,9 @@
 #include "Navi.hpp"
 
 #include "CommandBar.hpp"
+#include "FileOps.hpp"
+#include "Job.hpp"
+#include "JobList.hpp"
 #include "KeyHandler.hpp"
 #include "MarkList.hpp"
 #include "OpError.hpp"
@@ -15,13 +18,10 @@
 #include "View.hpp"
 
 #include <QApplication>
-#include <QCheckBox>
-#include <QCoreApplication>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDrag>
-#include <QElapsedTimer>
 #include <QFontMetrics>
 #include <QInputDialog>
 #include <QKeyEvent>
@@ -39,39 +39,18 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
-#include <QtConcurrent/QtConcurrent>
-#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
-#include <linux/fs.h>
 #include <memory>
-#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+using namespace fileops;
+
 namespace
 {
-QString
-errnoString(int e)
-{
-    return QString::fromLocal8Bit(std::strerror(e));
-}
-
-QString
-baseName(const QString &path)
-{
-    return path.mid(path.lastIndexOf('/') + 1);
-}
-
-QString
-dirName(const QString &path)
-{
-    const int slash = path.lastIndexOf('/');
-    return slash <= 0 ? QStringLiteral("/") : path.left(slash);
-}
-
 // Like `mkdir -p`
 bool
 makeDirs(const QString &path)
@@ -116,177 +95,6 @@ createFileExclusive(const QString &path, const QByteArray &data)
         }
         p += n;
         left -= size_t(n);
-    }
-    return true;
-}
-
-// Returns false to abort the copy
-using Progress = std::function<bool(off_t, off_t)>;
-
-// Plain read/write copy, continuing from the current file offsets
-bool
-copy_read_write(int src, int dst, off_t done, off_t total,
-                const Progress &on_progress)
-{
-    std::vector<char> buf(1 << 20); // 1 MiB
-    while (done < total)
-    {
-        const ssize_t n = ::read(src, buf.data(), buf.size());
-        if (n < 0)
-        {
-            if (errno == EINTR)
-                continue;
-            return false;
-        }
-        if (n == 0)
-            break; // source shrank / EOF
-
-        for (ssize_t off = 0; off < n;)
-        {
-            const ssize_t w = ::write(dst, buf.data() + off, size_t(n - off));
-            if (w < 0)
-            {
-                if (errno == EINTR)
-                    continue;
-                return false;
-            }
-            off += w;
-        }
-        done += n;
-        if (!on_progress(done, total))
-        {
-            errno = ECANCELED;
-            return false;
-        }
-    }
-    return done == total;
-}
-
-bool
-copy_with_progress(int src, int dst, off_t total, const Progress &on_progress)
-{
-    constexpr size_t CHUNK = 16 * 1024 * 1024; // 16 MiB
-    off_t done             = 0;
-    while (done < total)
-    {
-        size_t want = std::min<off_t>(CHUNK, total - done);
-        ssize_t n   = copy_file_range(src, nullptr, dst, nullptr, want, 0);
-        if (n < 0)
-        {
-            // Not supported for this pair of files (old kernel, other
-            // filesystem, /proc, ...): finish with plain read/write
-            if (errno == EXDEV || errno == ENOSYS || errno == EINVAL
-                || errno == EOPNOTSUPP || errno == EPERM)
-                return copy_read_write(src, dst, done, total, on_progress);
-            return false;
-        }
-        if (n == 0)
-            break; // source shrank / EOF
-        done += n;
-        if (!on_progress(done, total))
-        {
-            errno = ECANCELED;
-            return false;
-        }
-    }
-    return done == total;
-}
-
-// Copies one regular file. On failure, sets `error`, removes any partial
-// destination file and returns false.
-bool
-copyOneFile(const QString &srcPath, const QString &dstPath,
-            const Progress &onProgress, OpError &error)
-{
-    const QByteArray srcC = srcPath.toLocal8Bit();
-    const QByteArray dstC = dstPath.toLocal8Bit();
-
-    UniqueFd src{::open(srcC.constData(), O_RDONLY | O_CLOEXEC)};
-    if (!src)
-    {
-        error.err = errno;
-        error.msg = errnoString(errno);
-        return false;
-    }
-
-    struct stat st{};
-    if (::fstat(src.get(), &st) < 0)
-    {
-        error.err = errno;
-        error.msg = errnoString(errno);
-        return false;
-    }
-    if (!S_ISREG(st.st_mode))
-    {
-        error.err = EINVAL;
-        error.msg = "not a regular file (folders not supported yet)";
-        return false;
-    }
-
-    UniqueFd dst{::open(dstC.constData(),
-                        O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
-                        st.st_mode & 0777)};
-    if (!dst)
-    {
-        error.err = errno;
-        error.msg = errnoString(errno);
-        return false;
-    }
-
-    // Reflink first (instant on Btrfs/XFS), else kernel copy with progress.
-    bool ok        = ::ioctl(dst.get(), FICLONE, src.get()) == 0;
-    int savedErrno = errno;
-    if (!ok)
-    {
-        ok = copy_with_progress(src.get(), dst.get(), st.st_size, onProgress);
-        savedErrno = errno;
-    }
-
-    if (::close(dst.release()) < 0 && ok)
-    {
-        ok         = false;
-        savedErrno = errno;
-    }
-
-    if (!ok)
-    {
-        error.err = savedErrno;
-        error.msg = errnoString(savedErrno);
-        ::unlink(dstC.constData());
-    }
-    return ok;
-}
-
-bool
-moveOneFile(const QString &srcPath, const QString &dstPath,
-            const Progress &onProgress, OpError &error)
-{
-    const QByteArray srcC = srcPath.toLocal8Bit();
-    const QByteArray dstC = dstPath.toLocal8Bit();
-
-    // 1. Fast path: same filesystem → atomic rename, never overwrites
-    if (::renameat2(AT_FDCWD, srcC.constData(), AT_FDCWD, dstC.constData(),
-                    RENAME_NOREPLACE)
-        == 0)
-        return true;
-
-    if (errno != EXDEV)
-    {
-        error.err = errno;
-        error.msg = errnoString(errno);
-        return false;
-    }
-
-    // 2. Different filesystem → copy, then remove the source
-    if (!copyOneFile(srcPath, dstPath, onProgress, error))
-        return false; // source untouched
-
-    if (::unlink(srcC.constData()) < 0)
-    {
-        error.err = errno;
-        error.msg = QStringLiteral("copied, but could not remove source: %1")
-                        .arg(errnoString(errno));
-        return false;
     }
     return true;
 }
@@ -361,207 +169,6 @@ deleteOneFile(const QString &path, QString &error)
     return true;
 }
 
-enum class ErrorAction
-{
-    Ask,
-    Retry,
-    Skip,
-    Cancel
-};
-
-// "foo.txt" -> "foo (1).txt", "foo (2).txt", ... first name that is free
-QString
-uniqueName(const QString &path)
-{
-    const QString name = baseName(path);
-    const int dot      = name.lastIndexOf('.');
-    const QString stem = dot > 0 ? name.left(dot) : name;
-    const QString ext  = dot > 0 ? name.mid(dot) : QString();
-    const QString dir  = dirName(path);
-
-    for (int i = 1; i < 100000; ++i)
-    {
-        const QString candidate
-            = QStringLiteral("%1/%2 (%3)%4").arg(dir, stem).arg(i).arg(ext);
-        struct stat st{};
-        if (::lstat(candidate.toLocal8Bit().constData(), &st) < 0)
-            return candidate;
-    }
-    return path;
-}
-
-bool
-isSameFile(const QString &a, const QString &b)
-{
-    struct stat sa{}, sb{};
-    return ::stat(a.toLocal8Bit().constData(), &sa) == 0
-           && ::stat(b.toLocal8Bit().constData(), &sb) == 0
-           && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
-}
-
-// `applyAll` is set when the user wants the answer reused for the rest.
-Conflict
-askConflict(QWidget *parent, const QString &dst, bool canOverwrite,
-            bool *applyAll)
-{
-    QMessageBox box(QMessageBox::Question, "File exists",
-                    QStringLiteral("\"%1\" already exists in the destination.")
-                        .arg(baseName(dst)),
-                    QMessageBox::NoButton, parent);
-    box.setInformativeText("What do you want to do?");
-    QPushButton *overwrite
-        = box.addButton("Overwrite", QMessageBox::DestructiveRole);
-    overwrite->setEnabled(canOverwrite);
-    QPushButton *skip   = box.addButton("Skip", QMessageBox::RejectRole);
-    QPushButton *rename = box.addButton("Rename", QMessageBox::AcceptRole);
-    QPushButton *cancel = box.addButton("Cancel", QMessageBox::RejectRole);
-    box.setDefaultButton(rename);
-    box.setEscapeButton(cancel);
-    QCheckBox all("Apply to all remaining files");
-    box.setCheckBox(&all);
-
-    box.exec();
-    *applyAll = all.isChecked();
-
-    const QAbstractButton *b = box.clickedButton();
-    if (b == overwrite)
-        return Conflict::Overwrite;
-    if (b == skip)
-        return Conflict::Skip;
-    if (b == rename)
-        return Conflict::Rename;
-    return Conflict::Cancel;
-}
-
-ErrorAction
-askError(QWidget *parent, const QString &src, const QString &msg,
-         bool *applyAll)
-{
-    QMessageBox box(QMessageBox::Warning, "Operation failed",
-                    QStringLiteral("\"%1\": %2").arg(baseName(src), msg),
-                    QMessageBox::NoButton, parent);
-    box.setInformativeText("What do you want to do?");
-    QPushButton *retry  = box.addButton("Retry", QMessageBox::AcceptRole);
-    QPushButton *skip   = box.addButton("Skip", QMessageBox::RejectRole);
-    QPushButton *cancel = box.addButton("Cancel", QMessageBox::RejectRole);
-    box.setDefaultButton(retry);
-    box.setEscapeButton(cancel);
-    QCheckBox all("Apply to all remaining files");
-    box.setCheckBox(&all);
-
-    box.exec();
-    *applyAll = all.isChecked();
-
-    const QAbstractButton *b = box.clickedButton();
-    if (b == retry)
-        return ErrorAction::Retry;
-    if (b == skip)
-        return ErrorAction::Skip;
-    return ErrorAction::Cancel;
-}
-
-struct BatchHooks
-{
-    std::function<Conflict(const QString &dst, bool canOverwrite, bool *all)>
-        askConflict;
-    std::function<ErrorAction(const QString &src, const QString &msg,
-                              bool *all)>
-        askError;
-    std::function<void(int index, int count, const QString &name)> onFile;
-    std::function<void(off_t done, off_t total)> onProgress;
-    const std::atomic<bool> *cancel = nullptr;
-};
-
-// Runs `op(src, dst, progress, err)` for each path into `dstDir`, asking the
-// user how to proceed on name conflicts and other errors. Returns one message
-// per file that failed (user-chosen conflict skips are not failures). Meant to
-// run on a worker thread: the hooks do any cross-thread work.
-template <class Op>
-QStringList
-runBatch(const QStringList &paths, const QString &dstDir,
-         const BatchHooks &hooks, Op op)
-{
-    const QDir dir(dstDir);
-    QStringList failures;
-    Conflict conflictPolicy = Conflict::Ask;
-    ErrorAction errorPolicy = ErrorAction::Ask;
-
-    const Progress progress = [&hooks](off_t done, off_t total)
-    {
-        if (hooks.cancel->load())
-            return false;
-        hooks.onProgress(done, total);
-        return true;
-    };
-
-    int index = 0;
-    for (const QString &src : paths)
-    {
-        if (hooks.cancel->load())
-            break;
-        hooks.onFile(++index, int(paths.size()), baseName(src));
-        QString dst = dir.filePath(baseName(src));
-
-        for (;;)
-        {
-            OpError e;
-            if (op(src, dst, progress, e))
-                break;
-
-            if (e.err == ECANCELED)
-                return failures;
-
-            if (e.err == EEXIST)
-            {
-                Conflict c = conflictPolicy;
-                if (c == Conflict::Ask)
-                {
-                    bool all = false;
-                    c = hooks.askConflict(dst, !isSameFile(src, dst), &all);
-                    if (all && c != Conflict::Cancel)
-                        conflictPolicy = c;
-                }
-                // Never delete the source by "overwriting" it with itself
-                if (c == Conflict::Overwrite && isSameFile(src, dst))
-                    c = Conflict::Rename;
-
-                if (c == Conflict::Cancel)
-                    return failures;
-                if (c == Conflict::Skip)
-                    break;
-                if (c == Conflict::Rename)
-                {
-                    dst = uniqueName(dst);
-                    continue;
-                }
-                if (::unlink(dst.toLocal8Bit().constData()) < 0)
-                {
-                    failures << QStringLiteral("%1: %2").arg(
-                        baseName(src), errnoString(errno));
-                    break;
-                }
-                continue;
-            }
-
-            ErrorAction a = errorPolicy;
-            if (a == ErrorAction::Ask)
-            {
-                bool all = false;
-                a        = hooks.askError(src, e.msg, &all);
-                if (all && a != ErrorAction::Cancel)
-                    errorPolicy = a;
-            }
-            if (a == ErrorAction::Retry)
-                continue;
-            if (a == ErrorAction::Cancel)
-                return failures;
-            failures << QStringLiteral("%1: %2").arg(baseName(src), e.msg);
-            break;
-        }
-    }
-    return failures;
-}
-
 } // namespace
 
 Navi::Navi(const argparse::ArgumentParser &parser, QWidget *parent)
@@ -604,6 +211,7 @@ Navi::initUI()
     m_commandBar = new CommandBar(this);
     m_commandBar->hide();
     m_markList  = new MarkList(this);
+    m_jobList   = new JobList(this);
     m_tabWidget = new TabWidget(this);
     m_tabWidget->setMode(m_markList, "marks");
 
@@ -617,6 +225,7 @@ Navi::initUI()
 
     layout->addWidget(m_pathBar);
     layout->addWidget(splitter, 1);
+    layout->addWidget(m_jobList);
     layout->addWidget(m_searchBar);
     layout->addWidget(m_commandBar);
     widget->setLayout(layout);
@@ -657,8 +266,16 @@ Navi::addView(const QString &path)
             [this](const QStringList &paths, const QString &dir,
                    Qt::DropAction action) { handleDrop(paths, dir, action); });
 
-    connect(tv, &TableView::clicked, this,
-            [this](const QModelIndex &idx) { gotoChild(idx); });
+    if (m_config.doubleClickToOpen)
+    {
+        connect(tv, &TableView::doubleClicked, this,
+                [this](const QModelIndex &idx) { gotoChild(idx); });
+    }
+    else
+    {
+        connect(tv, &TableView::activated, this,
+                [this](const QModelIndex &idx) { gotoChild(idx); });
+    }
 
     connect(model, &Model::dirLoaded, this, [this, view, model]()
     {
@@ -670,6 +287,7 @@ Navi::addView(const QString &path)
         if (view != currentView())
             return;
         m_pathBar->setPath(model->path());
+        updateNavButtons();
         // matches point at rows of the previous directory
         clearSearchMatches();
     });
@@ -778,6 +396,7 @@ Navi::onCurrentTabChanged(int index)
 
     clearSearchMatches();
     m_pathBar->setPath(view->model()->path());
+    updateNavButtons();
     m_statusBar->setMarkCount(view->model()->markCount());
 
     const QModelIndex cur = view->tableView()->currentIndex();
@@ -798,6 +417,24 @@ Navi::initConnections()
             [this](const QString &path)
     {
         model()->setPath(path);
+        focusView();
+    });
+
+    connect(m_pathBar, &PathBar::backRequested, this, [this]()
+    {
+        model()->goBack();
+        focusView();
+    });
+
+    connect(m_pathBar, &PathBar::forwardRequested, this, [this]()
+    {
+        model()->goForward();
+        focusView();
+    });
+
+    connect(m_pathBar, &PathBar::upRequested, this, [this]()
+    {
+        model()->gotoParent();
         focusView();
     });
 
@@ -876,6 +513,24 @@ Navi::initConnections()
         focusView();
     });
 
+    connect(m_jobList, &JobList::jobStarted, this, [this](Job *job)
+    {
+        connect(job, &Job::changed, this, [this, job]()
+        {
+            if (job->state() == Job::State::Running)
+                m_statusBar->showMessage(job->title() + ": "
+                                         + job->statusText());
+        });
+    });
+    connect(m_jobList, &JobList::jobFinished, this, [this](Job *job)
+    {
+        const QStringList failures = job->failures();
+        m_statusBar->clearMessage();
+        reloadKeepCursor();
+        if (!failures.isEmpty())
+            QMessageBox::warning(this, "Operation failed", failures.join("\n"));
+    });
+
     connect(m_markList, &MarkList::markRemoveRequested, this,
             [this](const QString &path)
     {
@@ -890,12 +545,6 @@ Navi::initConnections()
         view->model()->setPath(dirName(path), baseName(path));
         focusView();
     });
-}
-
-void
-Navi::gotoParent()
-{
-    model()->gotoParent();
 }
 
 void
@@ -974,7 +623,6 @@ Navi::initShortcuts()
     files("y", "copy");
     files("x", "move");
     files("p", "paste");
-    files("<C-c>", "cancel_job");
     files("d", "trash");
     files("D", "delete");
 
@@ -1333,117 +981,20 @@ Navi::paste()
     }
 }
 
-Navi::~Navi()
+// Back / forward / up are enabled according to the current tab's history
+void
+Navi::updateNavButtons()
 {
-    if (!m_jobWatcher || !m_jobWatcher->isRunning())
-        return;
-    m_jobWatcher->disconnect();
-    m_jobCancel = true;
-    // The worker may be waiting on a prompt that only the event loop answers
-    while (m_jobWatcher->isRunning())
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 20);
+    const Model *m = model();
+    m_pathBar->setBackEnabled(m->canGoBack());
+    m_pathBar->setForwardEnabled(m->canGoForward());
+    m_pathBar->setUpEnabled(m->canGoUp());
 }
 
-// Copies or moves `paths` into `dstDir` on a worker thread. Prompts (name
-// conflicts, errors) are shown from the GUI thread while the worker waits.
 void
 Navi::startJob(Operation op, const QStringList &paths, const QString &dstDir)
 {
-    if (m_jobWatcher && m_jobWatcher->isRunning())
-    {
-        m_statusBar->showMessage("A file operation is already running", 3000);
-        return;
-    }
-    if (!m_jobWatcher)
-    {
-        m_jobWatcher = new QFutureWatcher<QStringList>(this);
-        connect(m_jobWatcher, &QFutureWatcher<QStringList>::finished, this,
-                [this]() { onJobFinished(); });
-    }
-    m_jobCancel = false;
-
-    const QString verb = op == Operation::Move ? QStringLiteral("Moving")
-                                               : QStringLiteral("Copying");
-    const auto post    = [this](const QString &text)
-    {
-        QMetaObject::invokeMethod(this, [this, text]()
-        { m_statusBar->showMessage(text); }, Qt::QueuedConnection);
-    };
-
-    // Touched only by the worker thread
-    struct Status
-    {
-        QString label;
-        QElapsedTimer timer;
-    };
-    auto status = std::make_shared<Status>();
-    status->timer.start();
-
-    BatchHooks hooks;
-    hooks.cancel      = &m_jobCancel;
-    hooks.askConflict = [this](const QString &dst, bool canOverwrite, bool *all)
-    {
-        Conflict c = Conflict::Cancel;
-        QMetaObject::invokeMethod(this, [&]()
-        {
-            if (!m_jobCancel)
-                c = askConflict(this, dst, canOverwrite, all);
-        }, Qt::BlockingQueuedConnection);
-        return c;
-    };
-    hooks.askError = [this](const QString &src, const QString &msg, bool *all)
-    {
-        ErrorAction a = ErrorAction::Cancel;
-        QMetaObject::invokeMethod(this, [&]()
-        {
-            if (!m_jobCancel)
-                a = askError(this, src, msg, all);
-        }, Qt::BlockingQueuedConnection);
-        return a;
-    };
-    hooks.onFile = [post, status, verb](int i, int n, const QString &name)
-    {
-        status->label
-            = QStringLiteral("%1 %2/%3: %4").arg(verb).arg(i).arg(n).arg(name);
-        post(status->label);
-    };
-    hooks.onProgress = [post, status](off_t done, off_t total)
-    {
-        if (status->timer.elapsed() < 100)
-            return;
-        status->timer.restart();
-        const int pct = total > 0 ? int(done * 100 / total) : 0;
-        post(QStringLiteral("%1 (%2%)").arg(status->label).arg(pct));
-    };
-
-    m_jobWatcher->setFuture(
-        QtConcurrent::run([op, paths, dstDir, hooks]() -> QStringList
-    {
-        if (op == Operation::Move)
-            return runBatch(paths, dstDir, hooks,
-                            [](const QString &src, const QString &dst,
-                               const Progress &p, OpError &e)
-            { return moveOneFile(src, dst, p, e); });
-        return runBatch(paths, dstDir, hooks,
-                        [](const QString &src, const QString &dst,
-                           const Progress &p, OpError &e)
-        { return copyOneFile(src, dst, p, e); });
-    }));
-}
-
-void
-Navi::onJobFinished()
-{
-    const QStringList failures = m_jobWatcher->result();
-    reloadKeepCursor();
-
-    if (m_jobCancel)
-        m_statusBar->showMessage("Cancelled", 3000);
-    else
-        m_statusBar->clearMessage();
-
-    if (!failures.isEmpty())
-        QMessageBox::warning(this, "Operation failed", failures.join("\n"));
+    m_jobList->enqueue(new Job(op, paths, dstDir, this));
 }
 
 void
@@ -1676,7 +1227,7 @@ Navi::initCommandMap()
             return;
         }
         (void)count;
-        gotoParent();
+        model()->gotoParent();
     };
 
     m_commandMap["unmark"] = [this](int, const QString &)
@@ -1841,11 +1392,7 @@ Navi::initCommandMap()
 
     m_commandMap["cancel_job"] = [this](int, const QString &)
     {
-        if (m_jobWatcher && m_jobWatcher->isRunning())
-        {
-            m_jobCancel = true;
-            m_statusBar->showMessage("Cancelling...");
-        }
+        m_jobList->cancelRunning();
     };
 
     m_commandMap["paste"] = [this](int count, const QString &)

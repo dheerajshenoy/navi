@@ -15,7 +15,7 @@
 - Tabs (`TabWidget`; the file list is the permanent first tab) and a `:` command bar that runs named commands.
 - Mark list tab (`:marks`): shows all marked paths across folders; Enter/double-click jumps to a file, Delete unmarks it.
 - Shell command (`!`): runs the typed command with `sh -c` in the current folder, with `NAVI_FILE`, `NAVI_DIR` and `NAVI_MARKS` set. The result shows in the status bar and the listing reloads with the cursor kept; a trailing `&` starts it detached.
-- Copy (`y`), move (`x`) and paste (`p`) of marked files: copy / move arm the operation, `p` applies it to the current folder and clears the marks. Copies use a reflink when possible, else `copy_file_range`; moves use an atomic rename, falling back to copy + remove across filesystems. Existing files are never overwritten; failures are logged. Folders are not supported yet.
+- Copy (`y`), move (`x`) and paste (`p`) of marked files: copy / move arm the operation, `p` applies it to the current folder and clears the marks. Copies use a reflink when possible, else `copy_file_range`; moves use an atomic rename, falling back to copy + remove across filesystems. Existing files are never overwritten without asking (see conflict handling below). Folders are not supported yet.
 - Trash (`d`) per the XDG trash spec (`files/` + `info/*.trashinfo`, unique names on collision), after a confirmation. Acts on the marks, or on the current entry if nothing is marked. (`D` delete is not implemented yet.)
 - Status bar shows the mark count and the current search match (`[3/12]`).
 - Video thumbnail previews via FFmpeg (optional, `NAVI_ENABLE_FFMPEG`).
@@ -27,6 +27,9 @@
 - Tab switching with `<A-1>` to `<A-9>`. Key bindings can now carry an argument (`KeyHandler::bind(keys, command, args)`), and Alt bindings work from any tab.
 - Encrypted documents show "Encrypted document (password required)" in the preview panel.
 - `Model::NameRole`: the plain file name, without the display-only trailing `/`.
+- Conflict handling for copy and move: a name clash asks Overwrite / Skip / Rename / Cancel, any other error asks Retry / Skip / Cancel, both with "Apply to all remaining files". Overwrite never deletes a file by overwriting it with itself.
+- Job queue (`Job`, `JobModel`, `JobList`): copy and move run on a worker thread, one job at a time. A panel under the file list shows each job with a progress bar and a Cancel button, and hides itself when empty; the status bar shows the running job's progress. `:cancel_job` cancels the running job, and a cancelled copy removes its partial file.
+- Path bar back / forward / up buttons, enabled according to the current tab's folder history (`Model::canGoBack`, `canGoForward`, `canGoUp`).
 
 ### Changed
 - A symlink to a folder is listed and opened as a folder (entries whose type is unknown or a link are resolved with `fstatat`).
@@ -40,6 +43,7 @@
 - The vertical header has a wider minimum width.
 - When a file cannot be previewed or rendered, the preview shows the empty widget with the file's type instead of keeping the previous content.
 - `TableView` no longer does built-in type-to-select, and has no frame.
+- Copy and move no longer block the window; the single-file copy / move code moved out of `Navi.cpp` into `FileOps` (no UI), and errors carry their `errno` (`OpError`).
 
 ### Fixed
 - Copy no longer fails when `copy_file_range` is unsupported (older kernels, other filesystems, `/proc`): it falls back to a read/write loop. `errno` is also read right after the call that failed.
@@ -55,3 +59,5 @@
 - The status bar showed `-1` size/time until the selection changed.
 - `toggle_hidden` now keeps the cursor on the same entry (first row if it became hidden) and clears stale search matches.
 - Metadata worker no longer reads the model's entry list from another thread.
+- Folder history was never recorded, so back / forward threw `std::out_of_range`; `Model::setPath` now records it and `goBack` / `goForward` do nothing when there is nowhere to go.
+- Markdown files failed to preview with "cmark autoheaderid extension not found" when MuPDF's cmark lacked that extension; they now preview as plain text.

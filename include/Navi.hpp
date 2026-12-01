@@ -4,11 +4,9 @@
 #include "Operation.hpp"
 #include "argparse.hpp"
 
-#include <QFutureWatcher>
 #include <QList>
 #include <QMainWindow>
 #include <QPointer>
-#include <atomic>
 #include <unordered_map>
 
 class View;
@@ -21,6 +19,7 @@ class TableView;
 class PreviewPanel;
 class PathBar;
 class KeyHandler;
+class JobList;
 
 #include "Model.hpp"
 
@@ -28,7 +27,6 @@ class Navi : public QMainWindow
 {
 public:
     Navi(const argparse::ArgumentParser &parser, QWidget *parent = nullptr);
-    ~Navi() override;
 
     bool visualSelectionMode() const
     {
@@ -44,7 +42,6 @@ public:
 
     void setPath(const QString &path);
 
-    void gotoParent();
     void gotoChild(QModelIndex index = QModelIndex());
     void highlightNext();
     void highlightPrev();
@@ -73,6 +70,7 @@ private:
     void onCommandRequested(bool shell = false);
     void runShell(const QString &command);
     void reloadKeepCursor();
+    void updateNavButtons();
     void onSearchTextChanged(const QString &text);
     void selectSearchMatch(int matchIndex);
     void focusView();
@@ -89,7 +87,6 @@ private:
     // File operations on explicit paths (paste and drag and drop share them)
     void startJob(Operation op, const QStringList &paths,
                   const QString &dstDir);
-    void onJobFinished();
     void startDrag(View *view);
     void handleDrop(const QStringList &paths, const QString &dstDir,
                     Qt::DropAction action);
@@ -128,9 +125,8 @@ private:
     std::unordered_map<QString,
                        std::function<void(int count, const QString &args)>>
         m_commandMap;
-    Operation m_pendingOp                     = Operation::None;
-    QFutureWatcher<QStringList> *m_jobWatcher = nullptr;
-    std::atomic<bool> m_jobCancel{false};
+    Operation m_pendingOp = Operation::None;
+    JobList *m_jobList    = nullptr;
 
     Config m_config;
 

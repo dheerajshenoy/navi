@@ -58,6 +58,15 @@ PathBar::initUI()
 {
     QHBoxLayout *layout = new QHBoxLayout(this);
 
+    m_backButton = new QPushButton(QIcon::fromTheme("go-previous"), "", this);
+    m_backButton->setEnabled(false);
+
+    m_forwardButton = new QPushButton(QIcon::fromTheme("go-next"), "", this);
+    m_forwardButton->setEnabled(false);
+
+    m_upButton = new QPushButton(QIcon::fromTheme("go-up"), "", this);
+    m_upButton->setEnabled(false);
+
     m_pathEdit = new QLineEdit(this);
     m_pathEdit->setReadOnly(false);
     m_pathEdit->setFocusPolicy(Qt::ClickFocus);
@@ -69,6 +78,9 @@ PathBar::initUI()
             &PathCompleter::update);
 
     layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(m_backButton);
+    layout->addWidget(m_forwardButton);
+    layout->addWidget(m_upButton);
     layout->addWidget(m_pathEdit);
 
     setLayout(layout);
@@ -87,4 +99,13 @@ PathBar::initConnections()
         }
         emit pathRequested(m_pathEdit->text());
     });
+
+    connect(m_backButton, &QPushButton::clicked, this,
+            [this]() { emit backRequested(); });
+
+    connect(m_forwardButton, &QPushButton::clicked, this,
+            [this]() { emit forwardRequested(); });
+
+    connect(m_upButton, &QPushButton::clicked, this,
+            [this]() { emit upRequested(); });
 }

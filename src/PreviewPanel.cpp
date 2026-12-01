@@ -65,7 +65,6 @@ isMuPdfDocument(const QString &mime)
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "text/html",
-        "text/markdown",
     };
     // clang-format on
     return mimes.contains(mime);

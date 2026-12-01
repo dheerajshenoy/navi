@@ -164,7 +164,7 @@ Model::emitMarkChanged(int row)
 }
 
 void
-Model::setPath(const QString &path, const QString &select)
+Model::setPath(const QString &path, const QString &select, bool addToHistory)
 {
     ++*m_metadataGen; // abandon any metadata scan of the old directory
     beginResetModel();
@@ -173,6 +173,16 @@ Model::setPath(const QString &path, const QString &select)
     // Collapse "//", trailing slashes and "." / ".." in typed paths
     m_path = path.isEmpty() ? path : QDir::cleanPath(path);
     endResetModel();
+
+    const bool sameAsCurrent
+        = m_folderHistoryIndex >= 0
+          && m_folderHistory[m_folderHistoryIndex] == m_path;
+    if (addToHistory && !m_path.isEmpty() && !sameAsCurrent)
+    {
+        m_folderHistory.resize(m_folderHistoryIndex + 1); // drop forward branch
+        m_folderHistory.push_back(m_path);
+        m_folderHistoryIndex = int(m_folderHistory.size()) - 1;
+    }
 
     m_pendingSelect = select;
     asyncLoadEntries(m_path);
@@ -516,4 +526,20 @@ Model::setCurrentRow(int row)
     m_currentRow = row;
     if (!m_entries.empty())
         emit headerDataChanged(Qt::Vertical, 0, int(m_entries.size()) - 1);
+}
+
+void
+Model::goForward()
+{
+    if (!canGoForward())
+        return;
+    setPath(m_folderHistory.at(++m_folderHistoryIndex), QString(), false);
+}
+
+void
+Model::goBack()
+{
+    if (!canGoBack())
+        return;
+    setPath(m_folderHistory.at(--m_folderHistoryIndex), QString(), false);
 }

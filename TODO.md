@@ -25,7 +25,7 @@
     - [x] File Type
     - [x] File Modification date
 - File operations
-    - [ ] Conflict handling on paste (overwrite / skip / rename / apply to all)
+    - [x] Conflict handling on paste (overwrite / skip / rename / apply to all)
     - [ ] Progress display for copy / move / delete (with cancel)
     - [ ] Restore from trash
     - [ ] Preserve permissions, ownership and timestamps on copy (option)

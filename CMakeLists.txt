@@ -50,6 +50,10 @@ endif()
 add_executable(${PROJECT_NAME}
     src/main.cpp
     src/Navi.cpp
+    src/FileOps.cpp
+    src/Job.cpp
+    src/JobModel.cpp
+    src/JobList.cpp
     src/Model.cpp
     src/KeyHandler.cpp
     src/TableView.cpp
@@ -70,6 +74,11 @@ add_executable(${PROJECT_NAME}
     include/Model.hpp
     include/KeyHandler.hpp
     include/Navi.hpp
+    include/FileOps.hpp
+    include/Job.hpp
+    include/JobModel.hpp
+    include/JobList.hpp
+    include/OpError.hpp
     include/PathBar.hpp
     include/PathCompleter.hpp
     include/DirList.hpp

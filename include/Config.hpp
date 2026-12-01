@@ -19,12 +19,13 @@ struct Config
         Size,
     };
 
-    int fileReadMaxBytes = 64 * 1024; // 64 KiB
-    bool relativeNumbers = true;
-    bool showIcons       = true;
-    bool showHiddenFiles = false;
-    bool showSymlinks    = false;
-    int scrollOff        = 0;
+    bool doubleClickToOpen = true;
+    int fileReadMaxBytes   = 64 * 1024; // 64 KiB
+    bool relativeNumbers   = true;
+    bool showIcons         = true;
+    bool showHiddenFiles   = false;
+    bool showSymlinks      = false;
+    int scrollOff          = 0;
 
     struct Mark
     {
