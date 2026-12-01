@@ -31,7 +31,7 @@
     - [ ] Preserve permissions, ownership and timestamps on copy (option)
     - [x] Properties dialog (size, owner, permissions, timestamps, MIME type)
     - [ ] Compress to / extract from archives (zip, tar.*, 7z, rar)
-    - [ ] Browse inside archives as folders
+    - [x] Browse inside archives as folders
 - Navigation
     - [x] Open new tab
     - [ ] Duplicate tab

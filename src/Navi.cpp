@@ -3,6 +3,7 @@
 #include "CommandBar.hpp"
 #include "KeyHandler.hpp"
 #include "MarkList.hpp"
+#include "OpError.hpp"
 #include "PathBar.hpp"
 #include "PreviewPanel.hpp"
 #include "PropertiesDialog.hpp"
@@ -14,6 +15,7 @@
 #include "View.hpp"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -25,6 +27,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPushButton>
 #include <QPainter>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -34,6 +37,8 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <cerrno>
+#include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
 #include <linux/fs.h>
@@ -177,7 +182,7 @@ copy_with_progress(int src, int dst, off_t total,
 // destination file and returns false.
 bool
 copyOneFile(const QString &srcPath, const QString &dstPath,
-            const std::function<void(off_t, off_t)> &onProgress, QString &error)
+            const std::function<void(off_t, off_t)> &onProgress, OpError &error)
 {
     const QByteArray srcC = srcPath.toLocal8Bit();
     const QByteArray dstC = dstPath.toLocal8Bit();
@@ -185,20 +190,22 @@ copyOneFile(const QString &srcPath, const QString &dstPath,
     UniqueFd src{::open(srcC.constData(), O_RDONLY | O_CLOEXEC)};
     if (!src)
     {
-        error = errnoString(errno);
+        error.err = errno;
+        error.msg = errnoString(errno);
         return false;
     }
 
     struct stat st{};
     if (::fstat(src.get(), &st) < 0)
     {
-        error = errnoString(errno);
+        error.err = errno;
+        error.msg = errnoString(errno);
         return false;
     }
     if (!S_ISREG(st.st_mode))
     {
-        error
-            = QStringLiteral("not a regular file (folders not supported yet)");
+        error.err = EINVAL;
+        error.msg = "not a regular file (folders not supported yet)";
         return false;
     }
 
@@ -207,8 +214,8 @@ copyOneFile(const QString &srcPath, const QString &dstPath,
                         st.st_mode & 0777)};
     if (!dst)
     {
-        error
-            = errnoString(errno); // EEXIST -> later: ask overwrite/skip/rename
+        error.err = errno;
+        error.msg = errnoString(errno);
         return false;
     }
 
@@ -229,7 +236,8 @@ copyOneFile(const QString &srcPath, const QString &dstPath,
 
     if (!ok)
     {
-        error = errnoString(savedErrno);
+        error.err = savedErrno;
+        error.msg = errnoString(savedErrno);
         ::unlink(dstC.constData());
     }
     return ok;
@@ -237,7 +245,7 @@ copyOneFile(const QString &srcPath, const QString &dstPath,
 
 bool
 moveOneFile(const QString &srcPath, const QString &dstPath,
-            const std::function<void(off_t, off_t)> &onProgress, QString &error)
+            const std::function<void(off_t, off_t)> &onProgress, OpError &error)
 {
     const QByteArray srcC = srcPath.toLocal8Bit();
     const QByteArray dstC = dstPath.toLocal8Bit();
@@ -250,7 +258,8 @@ moveOneFile(const QString &srcPath, const QString &dstPath,
 
     if (errno != EXDEV)
     {
-        error = errnoString(errno); // EEXIST → ask overwrite/skip/rename
+        error.err = errno;
+        error.msg = errnoString(errno);
         return false;
     }
 
@@ -260,8 +269,9 @@ moveOneFile(const QString &srcPath, const QString &dstPath,
 
     if (::unlink(srcC.constData()) < 0)
     {
-        error = QStringLiteral("copied, but could not remove source: %1")
-                    .arg(errnoString(errno));
+        error.err = errno;
+        error.msg = QStringLiteral("copied, but could not remove source: %1")
+                        .arg(errnoString(errno));
         return false;
     }
     return true;
@@ -313,9 +323,11 @@ trashOneFile(const QString &srcPath, QString &error)
         return false;
     }
 
+    OpError moveErr;
     if (!moveOneFile(absPath, filesDir + '/' + name, [](off_t, off_t) {},
-                     error))
+                     moveErr))
     {
+        error = moveErr.msg;
         ::unlink(infoPath.toLocal8Bit().constData());
         return false;
     }
@@ -333,6 +345,180 @@ deleteOneFile(const QString &path, QString &error)
         return false;
     }
     return true;
+}
+
+enum class ErrorAction
+{
+    Ask,
+    Retry,
+    Skip,
+    Cancel
+};
+
+// "foo.txt" -> "foo (1).txt", "foo (2).txt", ... first name that is free
+QString
+uniqueName(const QString &path)
+{
+    const QString name = baseName(path);
+    const int dot      = name.lastIndexOf('.');
+    const QString stem = dot > 0 ? name.left(dot) : name;
+    const QString ext  = dot > 0 ? name.mid(dot) : QString();
+    const QString dir  = dirName(path);
+
+    for (int i = 1; i < 100000; ++i)
+    {
+        const QString candidate
+            = QStringLiteral("%1/%2 (%3)%4").arg(dir, stem).arg(i).arg(ext);
+        struct stat st{};
+        if (::lstat(candidate.toLocal8Bit().constData(), &st) < 0)
+            return candidate;
+    }
+    return path;
+}
+
+bool
+isSameFile(const QString &a, const QString &b)
+{
+    struct stat sa{}, sb{};
+    return ::stat(a.toLocal8Bit().constData(), &sa) == 0
+           && ::stat(b.toLocal8Bit().constData(), &sb) == 0
+           && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+}
+
+// `applyAll` is set when the user wants the answer reused for the rest.
+Conflict
+askConflict(QWidget *parent, const QString &dst, bool canOverwrite,
+            bool *applyAll)
+{
+    QMessageBox box(QMessageBox::Question, "File exists",
+                    QStringLiteral("\"%1\" already exists in the destination.")
+                        .arg(baseName(dst)),
+                    QMessageBox::NoButton, parent);
+    box.setInformativeText("What do you want to do?");
+    QPushButton *overwrite
+        = box.addButton("Overwrite", QMessageBox::DestructiveRole);
+    overwrite->setEnabled(canOverwrite);
+    QPushButton *skip   = box.addButton("Skip", QMessageBox::RejectRole);
+    QPushButton *rename = box.addButton("Rename", QMessageBox::AcceptRole);
+    QPushButton *cancel = box.addButton("Cancel", QMessageBox::RejectRole);
+    box.setDefaultButton(rename);
+    box.setEscapeButton(cancel);
+    QCheckBox all("Apply to all remaining files");
+    box.setCheckBox(&all);
+
+    box.exec();
+    *applyAll = all.isChecked();
+
+    const QAbstractButton *b = box.clickedButton();
+    if (b == overwrite)
+        return Conflict::Overwrite;
+    if (b == skip)
+        return Conflict::Skip;
+    if (b == rename)
+        return Conflict::Rename;
+    return Conflict::Cancel;
+}
+
+ErrorAction
+askError(QWidget *parent, const QString &src, const QString &msg,
+         bool *applyAll)
+{
+    QMessageBox box(QMessageBox::Warning, "Operation failed",
+                    QStringLiteral("\"%1\": %2").arg(baseName(src), msg),
+                    QMessageBox::NoButton, parent);
+    box.setInformativeText("What do you want to do?");
+    QPushButton *retry  = box.addButton("Retry", QMessageBox::AcceptRole);
+    QPushButton *skip   = box.addButton("Skip", QMessageBox::RejectRole);
+    QPushButton *cancel = box.addButton("Cancel", QMessageBox::RejectRole);
+    box.setDefaultButton(retry);
+    box.setEscapeButton(cancel);
+    QCheckBox all("Apply to all remaining files");
+    box.setCheckBox(&all);
+
+    box.exec();
+    *applyAll = all.isChecked();
+
+    const QAbstractButton *b = box.clickedButton();
+    if (b == retry)
+        return ErrorAction::Retry;
+    if (b == skip)
+        return ErrorAction::Skip;
+    return ErrorAction::Cancel;
+}
+
+// Runs `op(src, dst, err)` for each path into `dstDir`, asking the user how to
+// proceed on name conflicts and other errors. Returns one message per file that
+// failed or was skipped because of an error (user-chosen conflict skips are
+// not failures).
+template <class Op>
+QStringList
+runBatch(QWidget *parent, const QStringList &paths, const QString &dstDir,
+         Op op)
+{
+    const QDir dir(dstDir);
+    QStringList failures;
+    Conflict conflictPolicy = Conflict::Ask;
+    ErrorAction errorPolicy = ErrorAction::Ask;
+
+    for (const QString &src : paths)
+    {
+        QString dst = dir.filePath(baseName(src));
+
+        for (;;)
+        {
+            OpError e;
+            if (op(src, dst, e))
+                break;
+
+            if (e.err == EEXIST)
+            {
+                Conflict c = conflictPolicy;
+                if (c == Conflict::Ask)
+                {
+                    bool all = false;
+                    c = askConflict(parent, dst, !isSameFile(src, dst), &all);
+                    if (all && c != Conflict::Cancel)
+                        conflictPolicy = c;
+                }
+                // Never delete the source by "overwriting" it with itself
+                if (c == Conflict::Overwrite && isSameFile(src, dst))
+                    c = Conflict::Rename;
+
+                if (c == Conflict::Cancel)
+                    return failures;
+                if (c == Conflict::Skip)
+                    break;
+                if (c == Conflict::Rename)
+                {
+                    dst = uniqueName(dst);
+                    continue;
+                }
+                if (::unlink(dst.toLocal8Bit().constData()) < 0)
+                {
+                    failures << QStringLiteral("%1: %2").arg(
+                        baseName(src), errnoString(errno));
+                    break;
+                }
+                continue;
+            }
+
+            ErrorAction a = errorPolicy;
+            if (a == ErrorAction::Ask)
+            {
+                bool all = false;
+                a        = askError(parent, src, e.msg, &all);
+                if (all && a != ErrorAction::Cancel)
+                    errorPolicy = a;
+            }
+            if (a == ErrorAction::Retry)
+                continue;
+            if (a == ErrorAction::Cancel)
+                return failures;
+            failures << QStringLiteral("%1: %2").arg(baseName(src), e.msg);
+            break;
+        }
+    }
+    return failures;
 }
 
 } // namespace
@@ -1109,18 +1295,10 @@ Navi::paste()
 QStringList
 Navi::copyPaths(const QStringList &paths, const QString &dstDir)
 {
-    const QDir dir(dstDir);
-    QStringList failures;
-
-    for (const QString &srcPath : paths)
-    {
-        const QString name    = baseName(srcPath);
-        const QString dstPath = dir.filePath(name);
-
-        QString error;
-        if (!copyOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
-            failures << QStringLiteral("%1: %2").arg(name, error);
-    }
+    const QStringList failures = runBatch(
+        this, paths, dstDir,
+        [](const QString &src, const QString &dst, OpError &e)
+        { return copyOneFile(src, dst, [](off_t, off_t) {}, e); });
     if (!failures.isEmpty())
         qWarning().noquote() << "Copy failed for:\n  " << failures.join("\n  ");
     return failures;
@@ -1129,18 +1307,10 @@ Navi::copyPaths(const QStringList &paths, const QString &dstDir)
 QStringList
 Navi::movePaths(const QStringList &paths, const QString &dstDir)
 {
-    const QDir dir(dstDir);
-    QStringList failures;
-
-    for (const QString &srcPath : paths)
-    {
-        const QString name    = baseName(srcPath);
-        const QString dstPath = dir.filePath(name);
-
-        QString error;
-        if (!moveOneFile(srcPath, dstPath, [](off_t, off_t) {}, error))
-            failures << QStringLiteral("%1: %2").arg(name, error);
-    }
+    const QStringList failures = runBatch(
+        this, paths, dstDir,
+        [](const QString &src, const QString &dst, OpError &e)
+        { return moveOneFile(src, dst, [](off_t, off_t) {}, e); });
     if (!failures.isEmpty())
         qWarning().noquote() << "Move failed for:\n  " << failures.join("\n  ");
     return failures;
@@ -1761,12 +1931,12 @@ Navi::rename()
                   .filePath(model()->data(index, Model::NameRole).toString());
         const QString newPath = QDir(model()->path()).filePath(newName);
 
-        QString error;
+        OpError error;
         if (!moveOneFile(oldPath, newPath, [](off_t, off_t) {}, error))
         {
             QMessageBox::warning(
                 this, "Rename Failed",
-                QString("Could not rename %1: %2").arg(oldPath, error));
+                QString("Could not rename %1: %2").arg(oldPath, error.msg));
             return;
         }
 
