@@ -26,7 +26,7 @@
     - [x] File Modification date
 - File operations
     - [x] Conflict handling on paste (overwrite / skip / rename / apply to all)
-    - [ ] Progress display for copy / move / delete (with cancel)
+    - [x] Progress display for copy / move / delete (with cancel)
     - [ ] Restore from trash
     - [ ] Preserve permissions, ownership and timestamps on copy (option)
     - [x] Properties dialog (size, owner, permissions, timestamps, MIME type)
@@ -36,10 +36,10 @@
     - [x] Open new tab
     - [ ] Duplicate tab
     - [x] reorder tabs
-    - [ ] Back / forward history per tab
+    - [x] Back / forward history per tab
     - [ ] Bookmarks (add, remove, jump) and quick marks
     - [ ] Frequent directory jumping (zoxide-style)
-    - [ ] Go to home / root / previous directory (`~`, `-`)
+    - [x] Go to home / root / previous directory (`~`, `-`)
     - [ ] Sidebar / places panel (home, mounts, bookmarks) and mounted devices (mount / unmount / eject)
     - [ ] Tab completion in path bar and command bar
     - [ ] Command history (up / down) and persistent history
