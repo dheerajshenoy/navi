@@ -93,17 +93,17 @@ isArchive(const QString &mimeName)
     static const QStringList types = {
         "application/zip",
         "application/x-tar",
-        "application/x-compressed-tar",       // .tar.gz
-        "application/x-bzip2-compressed-tar", // .tar.bz2
-        "application/x-xz-compressed-tar",    // .tar.xz
-        "application/x-zstd-compressed-tar",  // .tar.zst
+        "application/x-compressed-tar",
+        "application/x-bzip2-compressed-tar",
+        "application/x-xz-compressed-tar",
+        "application/x-zstd-compressed-tar",
         "application/x-7z-compressed",
         "application/x-zip-compressed-fb2",
-        "application/vnd.rar", // newer shared-mime-info
-        "application/x-rar",   // older name
+        "application/vnd.rar",
+        "application/x-rar",
         "application/x-cpio",
         "application/x-iso9660-image",
-        "application/vnd.comicbook+zip", // comics, when built without MuPDF
+        "application/vnd.comicbook+zip",
         "application/vnd.comicbook-rar",
     };
     return types.contains(mimeName);
