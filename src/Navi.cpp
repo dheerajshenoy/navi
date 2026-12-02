@@ -11,6 +11,7 @@
 #include "PreviewPanel.hpp"
 #include "PropertiesDialog.hpp"
 #include "SearchBar.hpp"
+#include "SideBar.hpp"
 #include "StatusBar.hpp"
 #include "TabWidget.hpp"
 #include "TableView.hpp"
@@ -495,9 +496,6 @@ Navi::initConnections()
             return;
         }
 
-        // find(), not operator[]: an unknown name must not insert an empty
-        // std::function that then throws when called
-        // "name args...": the first word is the command, the rest its argument
         const qsizetype space = text.indexOf(QRegularExpression("\\s"));
         const QString name    = space < 0 ? text : text.left(space);
         const QString args = space < 0 ? QString() : text.mid(space).trimmed();
@@ -1670,11 +1668,19 @@ Navi::showContextMenu(View *view, const QPoint &pos)
 
     QMenu menu(this);
 
-    auto add = [&](const QString &label, const QString &command)
+    auto add = [&](const QString &label, const QString &command,
+                   const QString &arg = QString())
     {
         QAction *a = menu.addAction(label);
         connect(a, &QAction::triggered, this,
                 [this, command] { m_commandMap.at(command)(0, QString()); });
+        return a;
+    };
+
+    auto addF = [&](const QString &label, std::function<void()> func)
+    {
+        QAction *a = menu.addAction(label);
+        connect(a, &QAction::triggered, this, func);
         return a;
     };
 
@@ -1684,6 +1690,13 @@ Navi::showContextMenu(View *view, const QPoint &pos)
     add("Paste", "paste")->setEnabled(m_pendingOp != Operation::None);
     menu.addSeparator();
     add("Trash", "trash")->setEnabled(!model()->marks().isEmpty());
+    menu.addSeparator();
+    addF("Open Terminal Here", [this]
+    {
+        const QString dir = model()->path();
+        QProcess::startDetached(getenv("TERMINAL"), QStringList() << dir);
+    });
+
     add("Properties", "properties");
 
     menu.exec(globalPos);
