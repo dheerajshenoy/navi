@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <unordered_map>
 
+class SideBar;
 class View;
 class TabWidget;
 class MarkList;
@@ -127,6 +128,7 @@ private:
         m_commandMap;
     Operation m_pendingOp = Operation::None;
     JobList *m_jobList    = nullptr;
+    SideBar *m_sideBar    = nullptr;
 
     Config m_config;
 

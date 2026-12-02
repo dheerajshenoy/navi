@@ -18,7 +18,7 @@ option(NAVI_ENABLE_LIBARCHIVE "Support for comic book archives (cbr, cb7) via li
 include(GNUInstallDirs)
 
 find_package(PkgConfig REQUIRED)
-find_package(Qt6 COMPONENTS Core Gui Widgets REQUIRED)
+find_package(Qt6 COMPONENTS Core Gui Widgets DBus REQUIRED)
 
 if (NAVI_ENABLE_DJVU)
     pkg_check_modules(DJVU IMPORTED_TARGET ddjvuapi)
@@ -68,6 +68,8 @@ add_executable(${PROJECT_NAME}
     src/MarkList.cpp
     src/CommandBar.cpp
     src/PropertiesDialog.cpp
+    src/SideBar.cpp
+    src/DeviceModel.cpp
 
     include/TableView.hpp
     include/View.hpp
@@ -91,6 +93,8 @@ add_executable(${PROJECT_NAME}
     include/CommandBar.hpp
     include/VideoThumbnailer.hpp
     include/PropertiesDialog.hpp
+    include/SideBar.hpp
+    include/DeviceModel.hpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE
@@ -107,6 +111,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Core
     Qt6::Gui
     Qt6::Widgets
+    Qt6::DBus
 )
 
 if(FFMPEG_FOUND)

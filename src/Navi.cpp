@@ -215,6 +215,9 @@ Navi::initUI()
     m_tabWidget = new TabWidget(this);
     m_tabWidget->setMode(m_markList, "marks");
 
+    m_sideBar = new SideBar(this);
+    addDockWidget(Qt::LeftDockWidgetArea, m_sideBar);
+
     // One preview shared by all tabs; each tab is a View (Model + TableView)
     QSplitter *splitter = new QSplitter(Qt::Horizontal, this);
     splitter->addWidget(m_tabWidget);
