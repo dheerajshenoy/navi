@@ -96,6 +96,12 @@ PathBar::initConnections()
             if (m_pathEdit->text().startsWith("~"))
                 m_pathEdit->setText(
                     m_pathEdit->text().replace("~", QDir::homePath()));
+
+            if (m_pathEdit->text() == "-")
+            {
+                emit backRequested();
+                return;
+            }
         }
         emit pathRequested(m_pathEdit->text());
     });
