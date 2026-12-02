@@ -411,6 +411,13 @@ Navi::onCurrentTabChanged(int index)
 void
 Navi::initConnections()
 {
+    connect(m_sideBar, &SideBar::deviceActivated, this,
+            [this](const QString &mountPoint)
+    {
+        model()->setPath(mountPoint);
+        focusView();
+    });
+
     connect(m_tabWidget, &TabWidget::tabCloseRequested, this,
             &Navi::onTabCloseRequested);
 

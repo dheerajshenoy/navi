@@ -60,23 +60,29 @@ DeviceModel::refresh()
 
         const QByteArrayList mounts = qdbus_cast<QByteArrayList>(
             ifaces["org.freedesktop.UDisks2.Filesystem"]["MountPoints"]);
-        if (mounts.isEmpty())
-            continue;
+        const bool isMounted = !mounts.isEmpty();
 
         const QVariantMap &blk = ifaces["org.freedesktop.UDisks2.Block"];
         if (blk["HintSystem"].toBool() || blk["HintIgnore"].toBool())
             continue; // external drives only
 
-        const QString dev   = QString::fromUtf8(blk["Device"].toByteArray());
+        const QString dev
+            = QString::fromUtf8(blk["Device"].toByteArray().constData());
         const QString label = blk["IdLabel"].toString();
-        const QString mp    = QString::fromUtf8(mounts.first());
+        const QString mp = isMounted
+                               ? QString::fromUtf8(mounts.first().constData())
+                               : QString();
 
         auto *item = new QStandardItem(label.isEmpty() ? dev : label);
         item->setEditable(false);
-        item->setToolTip(dev + "  →  " + mp);
+        item->setToolTip(isMounted ? dev + "  →  " + mp
+                                   : dev + " (not mounted)");
         item->setData(mp, MountPointRole);
+        item->setData(isMounted, MountedRole);
         item->setData(it.key().path(), ObjectPathRole);
         item->setData(dev, DeviceRole);
+        if (!isMounted)
+            item->setForeground(QBrush(QColor(128, 128, 128)));
         appendRow(item);
     }
 }
@@ -89,4 +95,26 @@ DeviceModel::onPropertiesChanged(const QString &iface,
     if (iface == "org.freedesktop.UDisks2.Filesystem"
         && changed.contains("MountPoints"))
         m_debounce.start();
+}
+
+void
+DeviceModel::mount(const QModelIndex &idx)
+{
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        "org.freedesktop.UDisks2", idx.data(ObjectPathRole).toString(),
+        "org.freedesktop.UDisks2.Filesystem", "Mount");
+    msg << QVariantMap(); // no options
+
+    auto *w = new QDBusPendingCallWatcher(
+        QDBusConnection::systemBus().asyncCall(msg), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this,
+            [this](QDBusPendingCallWatcher *w)
+    {
+        QDBusPendingReply<QString> r = *w;
+        if (r.isError())
+            emit mountFailed(r.error().message());
+        else
+            emit mountFinished(r.value());
+        w->deleteLater();
+    });
 }

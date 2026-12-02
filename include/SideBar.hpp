@@ -13,6 +13,9 @@ class SideBar : public QDockWidget
 public:
     SideBar(QWidget *parent = nullptr);
 
+signals:
+    void deviceActivated(const QString &mountPoint);
+
 private:
     void initUI();
     void initConnections();

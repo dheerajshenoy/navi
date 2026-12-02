@@ -1,5 +1,6 @@
 #include "SideBar.hpp"
 
+#include <QMessageBox>
 #include <QTreeView>
 #include <QtDBus/QtDBus>
 
@@ -22,7 +23,6 @@ SideBar::initUI()
     m_treeView->setFocusPolicy(Qt::NoFocus);
 
     m_model = new DeviceModel(this);
-
     m_treeView->setModel(m_model);
 
     setWidget(m_treeView);
@@ -31,6 +31,21 @@ SideBar::initUI()
 void
 SideBar::initConnections()
 {
+    connect(m_treeView, &QTreeView::doubleClicked, this,
+            [this](const QModelIndex &idx)
+    {
+        if (idx.data(DeviceModel::MountedRole).toBool())
+            emit deviceActivated(
+                idx.data(DeviceModel::MountPointRole).toString());
+        else
+            m_model->mount(idx); // opens once mountFinished fires
+    });
+
+    connect(m_model, &DeviceModel::mountFinished, this,
+            &SideBar::deviceActivated);
+
+    connect(m_model, &DeviceModel::mountFailed, this, [](const QString &msg)
+    { QMessageBox::critical(nullptr, "Mount failed", msg); });
 }
 
 void
