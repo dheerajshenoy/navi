@@ -53,7 +53,8 @@
     - [ ] Show disk free space for current filesystem in status bar
 - Integration
     - [ ] Open with... (choose application, remember default, `:open_with`)
-    - [ ] Open terminal here / run command in current directory
+    - [x] Open terminal here
+    - [x] run command in current directory
     - [ ] Copy path / filename to system clipboard
     - [ ] System clipboard integration for files (copy in navi, paste in other apps and vice versa)
     - [x] Drag and drop to and from other applications
