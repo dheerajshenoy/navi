@@ -41,8 +41,9 @@
     - [ ] Frequent directory jumping (zoxide-style)
     - [x] Go to home / root / previous directory (`~`, `-`)
     - [ ] Sidebar / places panel (home, mounts, bookmarks) and mounted devices (mount / unmount / eject)
-    - [ ] Tab completion in path bar and command bar
-    - [ ] Command history (up / down) and persistent history
+    - [x] Tab completion in path bar and command bar
+    - [x] Command history (up / down)
+    - [ ] persistent history
 - Viewing
     - [ ] Sorting: by name / size / date / type, ascending / descending, natural sort, folders first (option)
     - [ ] Select by glob / regex pattern, invert selection
