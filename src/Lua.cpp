@@ -500,7 +500,8 @@ void
 Navi::initLuaBindings()
 {
 
-    static Group rootGroup, optsGroup, markGroup, sortGroup, previewGroup;
+    static Group rootGroup, optsGroup, markGroup, sortGroup, previewGroup,
+        lineNumberGroup;
 
     sortGroup.fields = {
         enumField("style", &m_config.sort.style,
@@ -524,6 +525,14 @@ Navi::initLuaBindings()
         intField("max_height", &m_config.preview.maxHeight, -1),
         intField("image_render_delay", &m_config.preview.imageRenderDelay, 0),
         stringField("font", &m_config.preview.font),
+        intField("font_size", &m_config.preview.fontSize, 1),
+        boolField("syntax_highlight", &m_config.preview.syntaxHighlight),
+        intField("file_read_max_bytes", &m_config.preview.fileReadMaxBytes, 0),
+    };
+
+    lineNumberGroup.fields = {
+        boolField("enabled", &m_config.line_number.enabled),
+        boolField("relative", &m_config.line_number.relative),
     };
 
     optsGroup.fields = {
@@ -531,12 +540,11 @@ Navi::initLuaBindings()
         boolField("show_symlinks", &m_config.showSymlinks),
         boolField("show_icons", &m_config.showIcons),
         boolField("double_click_to_open", &m_config.doubleClickToOpen),
-        intField("file_read_max_bytes", &m_config.fileReadMaxBytes, 0),
         intField("scroll_off", &m_config.scrollOff, 0),
-        boolField("relative_numbers", &m_config.relativeNumbers),
         subField("mark", &markGroup),
         subField("sort", &sortGroup),
         subField("preview", &previewGroup),
+        subField("line_number", &lineNumberGroup),
     };
 
     rootGroup.fields = {

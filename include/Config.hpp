@@ -22,12 +22,16 @@ struct Config
     };
 
     bool doubleClickToOpen = true;
-    int fileReadMaxBytes   = 64 * 1024; // 64 KiB
-    bool relativeNumbers   = true;
     bool showIcons         = true;
     bool showHiddenFiles   = false;
     bool showSymlinks      = false;
     int scrollOff          = 0;
+
+    struct LineNumber
+    {
+        bool enabled  = false;
+        bool relative = true;
+    } line_number;
 
     struct Mark
     {
@@ -45,10 +49,14 @@ struct Config
 
     struct Preview
     {
+        bool visible         = true;
         bool wrapText        = true;
         int maxWidth         = -1;
         int maxHeight        = -1;
         int imageRenderDelay = 200; // milliseconds
         std::string font     = "";
+        int fontSize         = -1;
+        bool syntaxHighlight = true;
+        int fileReadMaxBytes = 64 * 1024; // 64 KB
     } preview;
 };

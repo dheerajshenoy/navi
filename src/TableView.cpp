@@ -14,7 +14,8 @@
 #include <QUrl>
 #include <dirent.h>
 
-TableView::TableView(QWidget *parent) : QTableView(parent)
+TableView::TableView(const Config &config, QWidget *parent)
+    : m_config(config), QTableView(parent)
 {
     this->horizontalHeader()->setStretchLastSection(true);
     verticalHeader()->setMinimumWidth(40);
@@ -32,6 +33,11 @@ TableView::TableView(QWidget *parent) : QTableView(parent)
     setDragDropMode(QAbstractItemView::DragDrop);
     setDropIndicatorShown(false); // we highlight the folder row instead
     horizontalHeader()->setVisible(false);
+
+    if (m_config.line_number.enabled)
+        verticalHeader()->setVisible(true);
+    else
+        verticalHeader()->setVisible(false);
 }
 
 void

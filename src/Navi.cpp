@@ -493,8 +493,7 @@ Navi::initConnections()
         if (!lineEdit)
             return;
         const QString text = lineEdit->text().trimmed();
-        const bool shell   = m_commandIsShell;
-        m_commandIsShell   = false;
+        const bool shell   = text.startsWith('!');
         m_commandBar->hide();
         lineEdit->clear();
         focusView();
@@ -519,7 +518,6 @@ Navi::initConnections()
     // Esc: close the bar and give the keyboard back to the file list
     connect(m_commandBar, &CommandBar::cancelled, this, [this]()
     {
-        m_commandIsShell = false;
         if (QLineEdit *lineEdit = m_commandBar->findChild<QLineEdit *>())
             lineEdit->clear();
         focusView();
@@ -626,7 +624,6 @@ Navi::initShortcuts()
     files("?", "search_backward");
     files("/", "search");
     files(":", "command");
-    files("!", "shell_command");
     files("<C-l>", "focus_pathbar");
     files("n", "search_next");
     files("N", "search_prev");
@@ -856,14 +853,10 @@ Navi::onSearchRequested(bool backward)
 }
 
 void
-Navi::onCommandRequested(bool shell)
+Navi::onCommandRequested()
 {
-    m_commandIsShell = shell;
-    m_commandBar->setShellMode(shell);
     m_commandBar->show();
     QLineEdit *lineEdit = m_commandBar->findChild<QLineEdit *>();
-    lineEdit->setPlaceholderText(shell ? "shell command (end with & to detach)"
-                                       : "command");
     lineEdit->setFocus();
     lineEdit->selectAll();
 }
@@ -1118,6 +1111,12 @@ Navi::handleDrop(const QStringList &paths, const QString &dstDir,
 void
 Navi::initCommandMap()
 {
+    m_commandMap["preview"] = [this](int count, const QString &)
+    {
+        (void)count;
+        m_previewPanel->setVisible(!m_previewPanel->isVisible());
+    };
+
     m_commandMap["devices"] = [this](int count, const QString &)
     {
         (void)count;
@@ -1331,12 +1330,6 @@ Navi::initCommandMap()
     {
         (void)count;
         onCommandRequested();
-    };
-
-    m_commandMap["shell_command"] = [this](int count, const QString &)
-    {
-        (void)count;
-        onCommandRequested(true);
     };
 
     m_commandMap["search_next"] = [this](int count, const QString &)

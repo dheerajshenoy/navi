@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Config.hpp"
+
 #include <QStringList>
 #include <QTableView>
 
@@ -8,7 +10,7 @@ class TableView : public QTableView
     Q_OBJECT
 
 public:
-    TableView(QWidget *parent = nullptr);
+    TableView(const Config &config, QWidget *parent = nullptr);
 
     void highlightNext();
     void highlightPrev();
@@ -44,6 +46,6 @@ private:
     void setDropRow(int row);
     QString dropTarget(const QPoint &pos, QModelIndex *folderRow) const;
     void scrollHalfPage(int direction); // +1 down, -1 up
-
+    const Config &m_config;
     int m_dropRow = -1; // folder row highlighted while dragging over it
 };

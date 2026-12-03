@@ -1,3 +1,4 @@
+#include <QFileInfo>
 #include "PreviewPanel.hpp"
 
 #ifdef NAVI_HAS_FFMPEG
@@ -122,6 +123,9 @@ PreviewPanel::PreviewPanel(const Config &config, QWidget *parent)
 {
     initUI();
     initConnections();
+
+    if (!m_config.preview.visible)
+        hide();
 }
 
 PreviewPanel::~PreviewPanel()
@@ -141,18 +145,29 @@ PreviewPanel::initUI()
 
     m_textEdit->setReadOnly(true);
 
+    if (!m_config.preview.wrapText)
+        m_textEdit->setLineWrapMode(QTextEdit::LineWrapMode::NoWrap);
+    else
+        m_textEdit->setLineWrapMode(QTextEdit::WidgetWidth);
+
     if (!m_config.preview.font.empty())
         m_textEdit->setFontFamily(
             QString::fromStdString(m_config.preview.font));
 
+    if (m_config.preview.fontSize > 0)
+        m_textEdit->setFontPointSize(m_config.preview.fontSize);
+
 #ifdef NAVI_HAS_SYNTAX_HIGHLIGHTING
-    m_repo = new KSyntaxHighlighting::Repository;
-    m_highlighter
-        = new KSyntaxHighlighting::SyntaxHighlighter(m_textEdit->document());
-    const bool dark = palette().color(QPalette::Base).lightness() < 128;
-    m_highlighter->setTheme(m_repo->defaultTheme(
-        dark ? KSyntaxHighlighting::Repository::DarkTheme
-             : KSyntaxHighlighting::Repository::LightTheme));
+    if (m_config.preview.syntaxHighlight)
+    {
+        m_repo        = new KSyntaxHighlighting::Repository;
+        m_highlighter = new KSyntaxHighlighting::SyntaxHighlighter(
+            m_textEdit->document());
+        const bool dark = palette().color(QPalette::Base).lightness() < 128;
+        m_highlighter->setTheme(m_repo->defaultTheme(
+            dark ? KSyntaxHighlighting::Repository::DarkTheme
+                 : KSyntaxHighlighting::Repository::LightTheme));
+    }
 #endif
 
     auto *layout = new QVBoxLayout();
@@ -167,6 +182,12 @@ PreviewPanel::initUI()
     addWidget(m_textEdit);
     addWidget(m_imageWidget);
     addWidget(m_archiveTreeWidget);
+
+    if (m_config.preview.maxWidth > 0)
+        setMaximumWidth(m_config.preview.maxWidth);
+
+    if (m_config.preview.maxHeight > 0)
+        setMaximumHeight(m_config.preview.maxHeight);
 }
 
 void
@@ -206,13 +227,39 @@ PreviewPanel::initConnections()
 #ifdef NAVI_HAS_SYNTAX_HIGHLIGHTING
         // Set before the text so it is highlighted in one pass. An empty
         // definition (unknown type) clears the previous file's rules.
-        auto def = m_repo->definitionForFileName(m_path);
-        if (!def.isValid())
-            def = m_repo->definitionForMimeType(
-                QMimeDatabase().mimeTypeForFile(m_path).name());
-        m_highlighter->setDefinition(def);
+        if (m_config.preview.syntaxHighlight)
+        {
+            auto def = m_repo->definitionForFileName(m_path);
+            if (!def.isValid())
+                def = m_repo->definitionForMimeType(
+                    QMimeDatabase().mimeTypeForFile(m_path).name());
+            // Drop the old text first: setDefinition() rehighlights the
+            // existing document, and stale per-block state from another
+            // definition can be invalid for the new one.
+            m_textEdit->clear();
+            m_highlighter->setDefinition(def);
+        }
 #endif
         m_textEdit->setPlainText(contents);
+
+        // The read is capped at fileReadMaxBytes; tell the user when the
+        // file is bigger than what is shown.
+        const qint64 size = QFileInfo(m_path).size();
+        if (size > m_config.preview.fileReadMaxBytes)
+        {
+            QTextCursor cur(m_textEdit->document());
+            cur.movePosition(QTextCursor::End);
+            QTextCharFormat fmt;
+            fmt.setForeground(palette().color(QPalette::Disabled,
+                                              QPalette::Text));
+            fmt.setFontItalic(true);
+            if (m_config.preview.fontSize > 0)
+                fmt.setFontPointSize(m_config.preview.fontSize);
+            cur.insertText(QString("\n… truncated (showing %1 of %2 bytes)")
+                               .arg(m_config.preview.fileReadMaxBytes)
+                               .arg(size),
+                           fmt);
+        }
         setCurrentWidget(m_textEdit);
     });
 
@@ -361,7 +408,7 @@ PreviewPanel::loadFileContentsAsync(const QString &path)
     m_fileContentsPath = path;
 
     m_fileContentsWatcher->setFuture(
-        QtConcurrent::run([path, maxBytes = m_config.fileReadMaxBytes]()
+        QtConcurrent::run([path, maxBytes = m_config.preview.fileReadMaxBytes]()
     {
         UniqueFd fd{
             ::open(path.toLocal8Bit().constData(), O_RDONLY | O_CLOEXEC)};
@@ -373,8 +420,9 @@ PreviewPanel::loadFileContentsAsync(const QString &path)
         QByteArray buf(maxBytes, Qt::Uninitialized);
         ssize_t n;
         do
+        {
             n = ::read(fd.get(), buf.data(), size_t(buf.size()));
-        while (n < 0 && errno == EINTR);
+        } while (n < 0 && errno == EINTR);
         if (n < 0)
         {
             return QString();

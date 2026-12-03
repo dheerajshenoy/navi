@@ -70,7 +70,7 @@ private:
     void handleCurrentIndexChanged(const QModelIndex &current,
                                    const QModelIndex &previous);
     void onSearchRequested(bool backward = false);
-    void onCommandRequested(bool shell = false);
+    void onCommandRequested();
     void runShell(const QString &command);
     void reloadKeepCursor();
     void updateNavButtons();
@@ -111,7 +111,6 @@ private:
     PathBar *m_pathBar           = nullptr;
     SearchBar *m_searchBar       = nullptr;
     CommandBar *m_commandBar     = nullptr;
-    bool m_commandIsShell        = false; // what Enter in the bar means
     StatusBar *m_statusBar       = nullptr;
     MarkList *m_markList         = nullptr;
     TabWidget *m_tabWidget       = nullptr;

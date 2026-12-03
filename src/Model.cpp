@@ -36,6 +36,7 @@ Model::Model(const Config &config, QObject *parent)
     connect(m_fsWatcher, &QFileSystemWatcher::directoryChanged, m_reloadTimer,
             qOverload<>(&QTimer::start));
     connect(m_reloadTimer, &QTimer::timeout, this, &Model::reload);
+
 }
 
 Model::~Model()
@@ -146,10 +147,15 @@ Model::headerData(int section, Qt::Orientation orientation, int role) const
 
     if (role == Qt::DisplayRole)
     {
-        if (!m_config.relativeNumbers || m_currentRow < 0)
+        if (!m_config.line_number.relative || m_currentRow < 0)
+        {
             return section + 1;
-        const int d = qAbs(section - m_currentRow);
-        return d == 0 ? section + 1 : d;
+        }
+        else
+        {
+            const int d = qAbs(section - m_currentRow);
+            return d == 0 ? section + 1 : d;
+        }
     }
 
     return QAbstractItemModel::headerData(section, orientation, role);

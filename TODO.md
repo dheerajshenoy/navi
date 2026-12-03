@@ -7,6 +7,7 @@
     - [x] MuPDF documents (EPUB, CBZ, XPS, FB2, MOBI, DOCX/XLSX/PPTX, TIFF, SVG)
     - [x] DjVu
     - [x] Video Thumbnails
+    - [x] Syntax Highlighting
 - Operations
     - [x] Mark
     - [x] Copy
