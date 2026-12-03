@@ -177,10 +177,14 @@ Navi::Navi(const argparse::ArgumentParser &parser, QWidget *parent)
 {
     parseArgs(parser);
     show();
+    loadConfig(); // before the UI, so widgets are built with the user's options
     initUI();
     initConnections();
     initCommandMap();
     initShortcuts();
+
+    if (!m_configError.isEmpty())
+        m_statusBar->showMessage("Config error: " + m_configError, 10000);
 
     // Application-wide so Alt bindings (tab switching) also work while another
     // tab, such as the mark list, has the focus
@@ -255,6 +259,7 @@ Navi::addView(const QString &path)
     auto *view    = new View(m_config, this);
     Model *model  = view->model();
     TableView *tv = view->tableView();
+    model->setShowHidden(m_config.showHiddenFiles);
     m_tabWidget->setMode(view, "files");
     const int index = m_tabWidget->addTab(view, path);
     if (!m_activeView)

@@ -1,7 +1,9 @@
 #include "lua.hpp"
 
+#include "Config.hpp"
 #include "Navi.hpp"
 
+#include <QStandardPaths>
 #include <cfloat>
 #include <climits>
 
@@ -25,7 +27,6 @@ struct Field
     const char *name;
     void *ptr        = nullptr; // std::string*, int*, float[4], or Group*
     lua_CFunction fn = nullptr;
-    int changes      = 0; // what a change to this field affects
     int min          = INT_MIN;
     int max          = INT_MAX;
     const std::vector<std::string> *enum_names = nullptr; // for Kind::Enum
@@ -42,50 +43,47 @@ namespace
 {
 
 Field
-stringField(const char *name, std::string *p, int changes = 0)
+stringField(const char *name, std::string *p)
 {
-    return {Field::String, name, p, nullptr, changes};
+    return {Field::String, name, p, nullptr};
 }
 
 Field
-intField(const char *name, int *p, int min = INT_MIN, int max = INT_MAX,
-         int changes = 0)
+intField(const char *name, int *p, int min = INT_MIN, int max = INT_MAX)
 {
-    return {Field::Int, name, p, nullptr, changes, min, max};
+    return {Field::Int, name, p, nullptr, min, max};
 }
 
 Field
-stringListField(const char *name, std::vector<std::string> *p, int changes = 0)
+stringListField(const char *name, std::vector<std::string> *p)
 {
-    return {Field::StringList, name, p, nullptr, changes};
+    return {Field::StringList, name, p, nullptr};
 }
 
 Field
-enumField(const char *name, void *p, const std::vector<std::string> *enum_names,
-          int changes = 0)
+enumField(const char *name, void *p, const std::vector<std::string> *enum_names)
 {
-    return {Field::Enum, name,    p,       nullptr,
-            changes,     INT_MIN, INT_MAX, enum_names};
+    return {Field::Enum, name, p, nullptr, INT_MIN, INT_MAX, enum_names};
 }
 
 Field
-boolField(const char *name, bool *p, int changes = 0)
+boolField(const char *name, bool *p)
 {
-    return {Field::Bool, name, p, nullptr, changes};
+    return {Field::Bool, name, p, nullptr};
 }
 
 Field
-floatField(const char *name, float *p, int changes = 0, float fmin = -FLT_MAX,
+floatField(const char *name, float *p, float fmin = -FLT_MAX,
            float fmax = FLT_MAX)
 {
-    return {Field::Float, name,    p,       nullptr, changes,
-            INT_MIN,      INT_MAX, nullptr, fmin,    fmax};
+    return {Field::Float, name,    p,    nullptr, INT_MIN,
+            INT_MAX,      nullptr, fmin, fmax};
 }
 
 Field
-colorField(const char *name, float *p, int changes = 0)
+colorField(const char *name, float *p)
 {
-    return {Field::Color, name, p, nullptr, changes};
+    return {Field::Color, name, p, nullptr};
 }
 
 Field
@@ -116,6 +114,17 @@ findField(const Group *g, const char *name)
     return nullptr;
 }
 
+char kRKey; // its address is used as a registry key
+
+Navi *
+naviFrom(lua_State *L)
+{
+    lua_rawgetp(L, LUA_REGISTRYINDEX, &kRKey);
+    auto *navi = static_cast<Navi *>(lua_touserdata(L, -1));
+    lua_pop(L, 1);
+    return navi;
+}
+
 bool
 parseHexColor(const char *str, float out[4])
 {
@@ -129,7 +138,8 @@ parseHexColor(const char *str, float out[4])
     for (size_t i = 0; i < len / 2; i++)
     {
         char pair[3] = {str[1 + 2 * i], str[2 + 2 * i], '\0'};
-        // strtoul alone would accept " f", "+f" etc., so check the digits
+        // strtoul alone would accept " f", "+f" etc., so check
+        // the digits
         if (!std::isxdigit(static_cast<unsigned char>(pair[0]))
             || !std::isxdigit(static_cast<unsigned char>(pair[1])))
             return false;
@@ -140,7 +150,8 @@ parseHexColor(const char *str, float out[4])
     return true;
 }
 
-// Reads a "#rrggbb[aa]" string or {r, g, b, a} table into `out`.
+// Reads a "#rrggbb[aa]" string or {r, g, b, a} table into
+// `out`.
 void
 readColor(lua_State *L, int val, const char *key, float out[4])
 {
@@ -155,7 +166,8 @@ readColor(lua_State *L, int val, const char *key, float out[4])
     }
     if (lua_type(L, val) != LUA_TTABLE || lua_rawlen(L, val) != 4)
         luaL_error(L,
-                   "option '%s' expects a color: \"#rrggbb[aa]\" or a table "
+                   "option '%s' expects a color: \"#rrggbb[aa]\" "
+                   "or a table "
                    "{r, g, b, a}",
                    key);
     for (int i = 0; i < 4; i++)
@@ -178,8 +190,8 @@ expectType(lua_State *L, int val, int type, const char *key, const char *what)
 void
 mergeTable(lua_State *L, const Group *g, int val, const char *key);
 
-// Write the value at absolute stack index `val` into field `key`. Raises a
-// Lua error if invalid.
+// Write the value at absolute stack index `val` into field
+// `key`. Raises a Lua error if invalid.
 void
 setField(lua_State *L, const Group *g, const char *key, int val)
 {
@@ -197,7 +209,9 @@ setField(lua_State *L, const Group *g, const char *key, int val)
             while (lua_next(L, val) != 0)
             {
                 if (lua_type(L, -1) != LUA_TSTRING)
-                    luaL_error(L, "option '%s': all entries must be strings",
+                    luaL_error(L,
+                               "option '%s': all entries must "
+                               "be strings",
                                key);
                 tmp.push_back(lua_tostring(L, -1));
                 lua_pop(L, 1);
@@ -219,8 +233,8 @@ setField(lua_State *L, const Group *g, const char *key, int val)
                     goto done;
                 }
             {
-                // Built with a Lua buffer: luaL_error doesn't return, so no
-                // std::string may be alive here.
+                // Built with a Lua buffer: luaL_error doesn't
+                // return, so no std::string may be alive here.
                 luaL_Buffer b;
                 luaL_buffinit(L, &b);
                 for (size_t i = 0; i < f->enum_names->size(); i++)
@@ -278,7 +292,8 @@ setField(lua_State *L, const Group *g, const char *key, int val)
         {
             float tmp[4];
             readColor(L, val, key, tmp);
-            std::memcpy(f->ptr, tmp, sizeof tmp); // all-or-nothing
+            std::memcpy(f->ptr, tmp,
+                        sizeof tmp); // all-or-nothing
             break;
         }
 
@@ -293,7 +308,8 @@ setField(lua_State *L, const Group *g, const char *key, int val)
     }
 }
 
-// Assigns each entry of the table at `val` to the matching field of `g`.
+// Assigns each entry of the table at `val` to the matching
+// field of `g`.
 void
 mergeTable(lua_State *L, const Group *g, int val, const char *key)
 {
@@ -434,10 +450,19 @@ pushProxy(lua_State *L, const Group *g)
     }
     lua_setmetatable(L, -2);
 }
+
+// std::filesystem doesn't expand "~", so resolve the path ourselves.
+QString
+configFilePath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+           + "/navi/init.lua";
+}
+
 } // namespace
 
 void
-Navi::initLuaBindings()
+Navi::loadConfig()
 {
     m_lua = luaL_newstate();
     if (!m_lua)
@@ -445,15 +470,80 @@ Navi::initLuaBindings()
 
     luaL_openlibs(m_lua);
 
-    static Group rootGroup, configGroup;
+    initLuaBindings();
+
+    const auto path = configFilePath();
+    if (path.isEmpty() || !QFile::exists(path))
+        return;
+
+    if (luaL_loadfile(m_lua, path.toStdString().c_str()) != LUA_OK)
+    {
+        m_configError = QString::fromUtf8(lua_tostring(m_lua, -1));
+        qCritical() << "Failed to load config file:" << m_configError;
+        lua_pop(m_lua, 1);
+        return;
+    }
+
+    // m_eventBus.clear();
+    // lua_pushnil(m_lua);
+
+    if (lua_pcall(m_lua, 0, 0, 0) != LUA_OK)
+    {
+        m_configError = QString::fromUtf8(lua_tostring(m_lua, -1));
+        qCritical() << "Error in config file:" << m_configError;
+        lua_pop(m_lua, 1);
+        return;
+    }
+}
+
+void
+Navi::initLuaBindings()
+{
+
+    static Group rootGroup, optsGroup, markGroup, sortGroup, previewGroup;
+
+    sortGroup.fields = {
+        enumField("style", &m_config.sort.style,
+                  new std::vector<std::string>{
+                      "none", "modified_time", "birth_time", "extension",
+                      "alphabetical", "natural", "size"}),
+        boolField("case_sensitive", &m_config.sort.caseSensitive),
+        boolField("reverse_order", &m_config.sort.reverseOrder),
+    };
+
+    markGroup.fields = {
+        enumField("style", &m_config.mark.style,
+                  new std::vector<std::string>{"header", "background"}),
+        colorField("move_color", m_config.mark.moveColor),
+        colorField("copy_color", m_config.mark.copyColor),
+    };
+
+    previewGroup.fields = {
+        boolField("wrap_text", &m_config.preview.wrapText),
+        intField("max_width", &m_config.preview.maxWidth, -1),
+        intField("max_height", &m_config.preview.maxHeight, -1),
+        intField("image_render_delay", &m_config.preview.imageRenderDelay, 0),
+    };
+
+    optsGroup.fields = {
+        boolField("show_hidden", &m_config.showHiddenFiles),
+        boolField("show_symlinks", &m_config.showSymlinks),
+        boolField("show_icons", &m_config.showIcons),
+        boolField("double_click_to_open", &m_config.doubleClickToOpen),
+        intField("file_read_max_bytes", &m_config.fileReadMaxBytes, 0),
+        intField("scroll_off", &m_config.scrollOff, 0),
+        boolField("relative_numbers", &m_config.relativeNumbers),
+        subField("mark", &markGroup),
+        subField("sort", &sortGroup),
+        subField("preview", &previewGroup),
+    };
 
     rootGroup.fields = {
-
-        subField("config", &configGroup),
-
+        subField("opts", &optsGroup),
     };
 
     lua_pushlightuserdata(m_lua, this);
+    lua_rawsetp(m_lua, LUA_REGISTRYINDEX, &kRKey);
 
     pushProxy(m_lua, &rootGroup);
     lua_setglobal(m_lua, "navi");

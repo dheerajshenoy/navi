@@ -7,7 +7,8 @@
 View::View(const Config &config, QWidget *parent)
     : QWidget(parent), m_config(config)
 {
-    m_model     = new Model(m_config, this);
+    m_model = new Model(m_config, this);
+    m_model->setShowHidden(m_config.showHiddenFiles);
     m_tableView = new TableView(this);
     m_tableView->setModel(m_model);
     m_tableView->setFocusPolicy(Qt::StrongFocus);

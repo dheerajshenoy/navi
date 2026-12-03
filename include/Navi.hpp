@@ -87,6 +87,7 @@ private:
     void showFileProperties();
     void showContextMenu(View *view, const QPoint &pos);
     void initLuaBindings();
+    void loadConfig();
 
     // File operations on explicit paths (paste and drag and drop share them)
     void startJob(Operation op, const QStringList &paths,
@@ -129,11 +130,13 @@ private:
     std::unordered_map<QString,
                        std::function<void(int count, const QString &args)>>
         m_commandMap;
-    Operation m_pendingOp = Operation::None;
-    JobList *m_jobList    = nullptr;
-    DeviceList *m_deviceList    = nullptr;
+    Operation m_pendingOp    = Operation::None;
+    JobList *m_jobList       = nullptr;
+    DeviceList *m_deviceList = nullptr;
 
     Config m_config;
     lua_State *m_lua = nullptr;
+    QString m_configError; // set by loadConfig(), shown once the UI exists
+    // EventBus m_eventBus;
     bool m_visualSelectionMode = false;
 };

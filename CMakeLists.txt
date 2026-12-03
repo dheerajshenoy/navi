@@ -9,6 +9,22 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
+# Build type: cmake -DCMAKE_BUILD_TYPE=Debug|Release (default: Release)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+    set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS Debug Release)
+endif()
+
+option(NAVI_SANITIZE "Enable ASan/UBSan (Debug builds only)" OFF)
+
+set(CMAKE_CXX_FLAGS_DEBUG "-O0 -g3 -Wall -Wextra -DNAVI_DEBUG")
+set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG")
+
+if(NAVI_SANITIZE AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 option(NAVI_ENABLE_MUPDF "Document thumbnails via MuPDF" ON)
 option(NAVI_ENABLE_FFMPEG "Video thumbnails via FFmpeg" ON)
 option(NAVI_ENABLE_IMAGEMAGICK "Image thumbnails via ImageMagick" ON)

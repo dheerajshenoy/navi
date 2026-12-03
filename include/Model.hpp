@@ -85,6 +85,7 @@ public:
     {
         return m_showHidden;
     }
+
     void setShowHidden(bool show);
 
     const Entry *entry(const QModelIndex &index) const
