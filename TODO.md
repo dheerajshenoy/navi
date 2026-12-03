@@ -67,6 +67,27 @@
     - [ ] Remember session (tabs, paths) across restarts
     - [ ] Error reporting in UI (permission denied, disk full, failed operations)
 
+- Missing essentials
+    - [ ] Create new file / folder (`:mkdir`, `:touch`, context menu "New")
+    - [ ] Create symlink / hard link (`:symlink`)
+    - [ ] Duplicate file in place (`foo.txt` -> `foo copy.txt`)
+    - [ ] Change permissions / ownership (`:chmod`, `:chown`, editable in Properties dialog)
+    - [ ] Empty trash / browse trash as a folder
+    - [ ] Extra marks selection: select all of same type / extension
+    - [ ] Free-space / permission pre-check before copy and move (fail early, not mid-operation)
+    - [ ] Verify copy (checksum) and show checksums (md5 / sha256) in Properties
+    - [ ] Pause / resume running jobs
+    - [ ] Open file in `$EDITOR` / `$VISUAL` (`:edit`) and open as root
+    - [ ] Compare two files / directories (diff, sync preview)
+    - [ ] Folder size / disk usage view (ncdu-style)
+    - [ ] Handle non-UTF-8 filenames and very large directories (lazy loading) safely
+    - [ ] Tab / session state when a directory is deleted or a device is unmounted (fall back to parent)
+    - [ ] Keybinding conflict detection and per-mode keymaps (normal / visual / command)
+    - [ ] CLI arguments (`navi <path>`, `--config`, `--select <file>`) and single-instance behaviour
+    - [ ] `.desktop` file / MIME registration so navi can be the default file manager (`inode/directory`)
+    - [ ] Accessibility: scaling for HiDPI, high-contrast theme, screen reader labels
+    - [ ] Unit / integration tests for file operations and command parsing
+
 ## Medium Priority
 
 - [ ] Custom toolbars, menus and buttons, endless nesting, any position in the GUI
