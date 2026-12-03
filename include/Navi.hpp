@@ -22,6 +22,8 @@ class PathBar;
 class KeyHandler;
 class JobList;
 
+struct lua_State;
+
 #include "Model.hpp"
 
 class Navi : public QMainWindow
@@ -84,6 +86,7 @@ private:
     void moveOperation();
     void showFileProperties();
     void showContextMenu(View *view, const QPoint &pos);
+    void initLuaBindings();
 
     // File operations on explicit paths (paste and drag and drop share them)
     void startJob(Operation op, const QStringList &paths,
@@ -131,6 +134,6 @@ private:
     DeviceList *m_deviceList    = nullptr;
 
     Config m_config;
-
+    lua_State *m_lua = nullptr;
     bool m_visualSelectionMode = false;
 };

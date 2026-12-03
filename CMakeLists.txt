@@ -19,6 +19,7 @@ include(GNUInstallDirs)
 
 find_package(PkgConfig REQUIRED)
 find_package(Qt6 COMPONENTS Core Gui Widgets DBus REQUIRED)
+pkg_check_modules(LUA REQUIRED IMPORTED_TARGET lua5.4)
 
 if (NAVI_ENABLE_DJVU)
     pkg_check_modules(DJVU IMPORTED_TARGET ddjvuapi)
@@ -70,6 +71,7 @@ add_executable(${PROJECT_NAME}
     src/PropertiesDialog.cpp
     src/DeviceList.cpp
     src/DeviceModel.cpp
+    src/Lua.cpp
 
     include/TableView.hpp
     include/View.hpp
@@ -112,6 +114,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt6::Gui
     Qt6::Widgets
     Qt6::DBus
+    PkgConfig::LUA
 )
 
 if(FFMPEG_FOUND)
