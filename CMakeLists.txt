@@ -68,7 +68,7 @@ add_executable(${PROJECT_NAME}
     src/MarkList.cpp
     src/CommandBar.cpp
     src/PropertiesDialog.cpp
-    src/SideBar.cpp
+    src/DeviceList.cpp
     src/DeviceModel.cpp
 
     include/TableView.hpp
@@ -93,7 +93,7 @@ add_executable(${PROJECT_NAME}
     include/CommandBar.hpp
     include/VideoThumbnailer.hpp
     include/PropertiesDialog.hpp
-    include/SideBar.hpp
+    include/DeviceList.hpp
     include/DeviceModel.hpp
 )
 

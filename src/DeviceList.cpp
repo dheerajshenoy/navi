@@ -1,10 +1,11 @@
-#include "SideBar.hpp"
+#include "DeviceList.hpp"
 
 #include <QMessageBox>
 #include <QTreeView>
+#include <QVBoxLayout>
 #include <QtDBus/QtDBus>
 
-SideBar::SideBar(QWidget *parent) : QDockWidget(parent)
+DeviceList::DeviceList(QWidget *parent) : QWidget(parent)
 {
     initUI();
     initConnections();
@@ -13,11 +14,13 @@ SideBar::SideBar(QWidget *parent) : QDockWidget(parent)
 }
 
 void
-SideBar::initUI()
+DeviceList::initUI()
 {
-    m_treeView = new QTreeView(this);
+    QVBoxLayout *layout = new QVBoxLayout();
+    m_treeView          = new QTreeView(this);
 
     m_treeView->setHeaderHidden(true);
+    m_treeView->setIconSize(QSize(20, 20));
     m_treeView->setRootIsDecorated(false);
     m_treeView->setSelectionMode(QAbstractItemView::NoSelection);
     m_treeView->setFocusPolicy(Qt::NoFocus);
@@ -25,11 +28,12 @@ SideBar::initUI()
     m_model = new DeviceModel(this);
     m_treeView->setModel(m_model);
 
-    setWidget(m_treeView);
+    layout->addWidget(m_treeView);
+    setLayout(layout);
 }
 
 void
-SideBar::initConnections()
+DeviceList::initConnections()
 {
     connect(m_treeView, &QTreeView::doubleClicked, this,
             [this](const QModelIndex &idx)
@@ -42,13 +46,13 @@ SideBar::initConnections()
     });
 
     connect(m_model, &DeviceModel::mountFinished, this,
-            &SideBar::deviceActivated);
+            &DeviceList::deviceActivated);
 
     connect(m_model, &DeviceModel::mountFailed, this, [](const QString &msg)
     { QMessageBox::critical(nullptr, "Mount failed", msg); });
 }
 
 void
-SideBar::loadDrives()
+DeviceList::loadDrives()
 {
 }

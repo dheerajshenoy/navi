@@ -1,6 +1,7 @@
 #include "Navi.hpp"
 
 #include "CommandBar.hpp"
+#include "DeviceList.hpp"
 #include "FileOps.hpp"
 #include "Job.hpp"
 #include "JobList.hpp"
@@ -11,7 +12,6 @@
 #include "PreviewPanel.hpp"
 #include "PropertiesDialog.hpp"
 #include "SearchBar.hpp"
-#include "SideBar.hpp"
 #include "StatusBar.hpp"
 #include "TabWidget.hpp"
 #include "TableView.hpp"
@@ -216,8 +216,7 @@ Navi::initUI()
     m_tabWidget = new TabWidget(this);
     m_tabWidget->setMode(m_markList, "marks");
 
-    m_sideBar = new SideBar(this);
-    addDockWidget(Qt::LeftDockWidgetArea, m_sideBar);
+    m_deviceList = new DeviceList(this);
 
     // One preview shared by all tabs; each tab is a View (Model + TableView)
     QSplitter *splitter = new QSplitter(Qt::Horizontal, this);
@@ -411,7 +410,7 @@ Navi::onCurrentTabChanged(int index)
 void
 Navi::initConnections()
 {
-    connect(m_sideBar, &SideBar::deviceActivated, this,
+    connect(m_deviceList, &DeviceList::deviceActivated, this,
             [this](const QString &mountPoint)
     {
         model()->setPath(mountPoint);
@@ -1114,6 +1113,17 @@ Navi::handleDrop(const QStringList &paths, const QString &dstDir,
 void
 Navi::initCommandMap()
 {
+    m_commandMap["devices"] = [this](int count, const QString &)
+    {
+        (void)count;
+        // Already open: just switch to it
+        int index = m_tabWidget->indexOf(m_deviceList);
+        if (index == -1)
+            index = m_tabWidget->addTab(m_deviceList, "Devices List");
+        m_tabWidget->setCurrentIndex(index);
+        m_deviceList->show(); // hidden when its tab was closed
+    };
+
     m_commandMap["properties"] = [this](int count, const QString &)
     {
         (void)count;

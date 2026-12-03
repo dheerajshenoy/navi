@@ -2,16 +2,16 @@
 
 #include "DeviceModel.hpp"
 
-#include <QDockWidget>
 #include <QStorageInfo>
+#include <QWidget>
 
 class QTreeView;
 
-class SideBar : public QDockWidget
+class DeviceList : public QWidget
 {
     Q_OBJECT
 public:
-    SideBar(QWidget *parent = nullptr);
+    DeviceList(QWidget *parent = nullptr);
 
 signals:
     void deviceActivated(const QString &mountPoint);

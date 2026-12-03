@@ -1,9 +1,34 @@
 #include "DeviceModel.hpp"
 
+#include <QIcon>
+
 using InterfaceMap   = QMap<QString, QVariantMap>;
 using ManagedObjects = QMap<QDBusObjectPath, InterfaceMap>;
 Q_DECLARE_METATYPE(InterfaceMap)
 Q_DECLARE_METATYPE(ManagedObjects)
+
+static QIcon
+iconForDrive(const QVariantMap &drive)
+{
+    const QString bus = drive["ConnectionBus"].toString();
+    const bool optical
+        = !drive["MediaCompatibility"].toStringList().filter("optical").isEmpty();
+    const bool removable = drive["Removable"].toBool();
+
+    QString name;
+    if (optical)
+        name = "drive-optical";
+    else if (bus == "sdio" || drive["Media"].toString().startsWith("flash_sd"))
+        name = "media-flash-sd-mmc";
+    else if (bus == "usb" && removable)
+        name = "drive-removable-media-usb";
+    else if (removable)
+        name = "drive-removable-media";
+    else
+        name = "drive-harddisk";
+
+    return QIcon::fromTheme(name, QIcon::fromTheme("drive-harddisk"));
+}
 
 DeviceModel::DeviceModel(QObject *parent) : QStandardItemModel(parent)
 {
@@ -81,8 +106,20 @@ DeviceModel::refresh()
         item->setData(isMounted, MountedRole);
         item->setData(it.key().path(), ObjectPathRole);
         item->setData(dev, DeviceRole);
+        const QString drivePath
+            = qdbus_cast<QDBusObjectPath>(blk["Drive"]).path();
+        const QVariantMap drive
+            = objs.value(QDBusObjectPath(drivePath))
+                  .value("org.freedesktop.UDisks2.Drive");
+        QIcon icon = iconForDrive(drive);
         if (!isMounted)
+        {
             item->setForeground(QBrush(QColor(128, 128, 128)));
+            QIcon dimmed;
+            dimmed.addPixmap(icon.pixmap(32, 32, QIcon::Disabled));
+            icon = dimmed;
+        }
+        item->setIcon(icon);
         appendRow(item);
     }
 }
