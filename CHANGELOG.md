@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
 ### Added
 - Lua configuration (`~/.config/navi/init.lua`) via the `navi.opts` table.
