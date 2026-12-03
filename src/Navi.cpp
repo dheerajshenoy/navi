@@ -601,6 +601,7 @@ Navi::initShortcuts()
     m_keys->bind("k", "highlight_prev");
     m_keys->bind("G", "goto_last");
     m_keys->bind("gg", "goto_first");
+    m_keys->bind("r", "rename");
 
     // Mode-specific: override or extend the global keys for one kind of tab
     const auto files = [this](const QString &keys, const QString &cmd)
