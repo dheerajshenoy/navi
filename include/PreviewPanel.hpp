@@ -12,12 +12,20 @@ class QTreeWidget;
 class ImageWidget;
 class QTextEdit;
 class QLabel;
+#ifdef NAVI_HAS_SYNTAX_HIGHLIGHTING
+namespace KSyntaxHighlighting
+{
+class Repository;
+class SyntaxHighlighter;
+} // namespace KSyntaxHighlighting
+#endif
 
 class PreviewPanel : public QStackedWidget
 {
     Q_OBJECT
 public:
     PreviewPanel(const Config &config, QWidget *parent = nullptr);
+    ~PreviewPanel() override;
     void setPath(const QString &path);
     void showEmptyWidget();
     void nextPage();
@@ -51,6 +59,10 @@ private:
     QWidget *m_emptyWidget     = nullptr;
     QTextEdit *m_textEdit      = nullptr;
     ImageWidget *m_imageWidget = nullptr;
+#ifdef NAVI_HAS_SYNTAX_HIGHLIGHTING
+    KSyntaxHighlighting::Repository *m_repo           = nullptr;
+    KSyntaxHighlighting::SyntaxHighlighter *m_highlighter = nullptr;
+#endif
     int m_currentPage          = 0;
     int m_pageCount            = 0;
     bool m_isDjVu              = false; // current document is DjVu (else MuPDF)

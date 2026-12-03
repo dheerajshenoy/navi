@@ -5,6 +5,7 @@
 ### Added
 - Lua configuration (`~/.config/navi/init.lua`) via the `navi.opts` table.
 - Device icons in the devices list, chosen from the drive type.
+- Syntax highlighting in text previews via KSyntaxHighlighting (optional, `-DNAVI_ENABLE_SYNTAX_HIGHLIGHTING=OFF` to disable).
 - Debug and Release build types (`-DCMAKE_BUILD_TYPE`), with optional ASan/UBSan (`-DNAVI_SANITIZE=ON`).
 
 ### Changed

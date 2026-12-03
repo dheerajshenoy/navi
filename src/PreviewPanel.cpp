@@ -32,6 +32,12 @@
 #include <QMimeDatabase>
 #include <QSet>
 #include <QTextEdit>
+#ifdef NAVI_HAS_SYNTAX_HIGHLIGHTING
+#include <KSyntaxHighlighting/Definition>
+#include <KSyntaxHighlighting/Repository>
+#include <KSyntaxHighlighting/SyntaxHighlighter>
+#include <KSyntaxHighlighting/Theme>
+#endif
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
 
@@ -118,6 +124,14 @@ PreviewPanel::PreviewPanel(const Config &config, QWidget *parent)
     initConnections();
 }
 
+PreviewPanel::~PreviewPanel()
+{
+#ifdef NAVI_HAS_SYNTAX_HIGHLIGHTING
+    delete m_highlighter; // before the repository its definitions come from
+    delete m_repo;
+#endif
+}
+
 void
 PreviewPanel::initUI()
 {
@@ -126,6 +140,16 @@ PreviewPanel::initUI()
     m_imageWidget = new ImageWidget(this);
 
     m_textEdit->setReadOnly(true);
+
+#ifdef NAVI_HAS_SYNTAX_HIGHLIGHTING
+    m_repo        = new KSyntaxHighlighting::Repository;
+    m_highlighter = new KSyntaxHighlighting::SyntaxHighlighter(
+        m_textEdit->document());
+    const bool dark = palette().color(QPalette::Base).lightness() < 128;
+    m_highlighter->setTheme(m_repo->defaultTheme(
+        dark ? KSyntaxHighlighting::Repository::DarkTheme
+             : KSyntaxHighlighting::Repository::LightTheme));
+#endif
 
     auto *layout = new QVBoxLayout();
 
@@ -175,6 +199,15 @@ PreviewPanel::initConnections()
             showFileInfo();
             return;
         }
+#ifdef NAVI_HAS_SYNTAX_HIGHLIGHTING
+        // Set before the text so it is highlighted in one pass. An empty
+        // definition (unknown type) clears the previous file's rules.
+        auto def = m_repo->definitionForFileName(m_path);
+        if (!def.isValid())
+            def = m_repo->definitionForMimeType(
+                QMimeDatabase().mimeTypeForFile(m_path).name());
+        m_highlighter->setDefinition(def);
+#endif
         m_textEdit->setPlainText(contents);
         setCurrentWidget(m_textEdit);
     });
