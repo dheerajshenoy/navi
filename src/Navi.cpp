@@ -199,7 +199,10 @@ Navi::parseArgs(const argparse::ArgumentParser &parser)
         const auto paths = parser.get<std::vector<std::string>>("paths");
         m_initialPaths.reserve(paths.size());
         for (const auto &p : paths)
-            m_initialPaths << QString::fromStdString(p);
+            if (p == ".")
+                m_initialPaths << QDir::currentPath();
+            else
+                m_initialPaths << QString::fromStdString(p);
     }
 }
 
