@@ -523,6 +523,7 @@ Navi::initLuaBindings()
         intField("max_width", &m_config.preview.maxWidth, -1),
         intField("max_height", &m_config.preview.maxHeight, -1),
         intField("image_render_delay", &m_config.preview.imageRenderDelay, 0),
+        stringField("font", &m_config.preview.font),
     };
 
     optsGroup.fields = {

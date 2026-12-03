@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 struct Config
 {
     enum class MarkStyle
@@ -47,5 +49,6 @@ struct Config
         int maxWidth         = -1;
         int maxHeight        = -1;
         int imageRenderDelay = 200; // milliseconds
+        std::string font     = "";
     } preview;
 };

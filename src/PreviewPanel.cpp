@@ -33,10 +33,10 @@
 #include <QSet>
 #include <QTextEdit>
 #ifdef NAVI_HAS_SYNTAX_HIGHLIGHTING
-#include <KSyntaxHighlighting/Definition>
-#include <KSyntaxHighlighting/Repository>
-#include <KSyntaxHighlighting/SyntaxHighlighter>
-#include <KSyntaxHighlighting/Theme>
+    #include <KSyntaxHighlighting/Definition>
+    #include <KSyntaxHighlighting/Repository>
+    #include <KSyntaxHighlighting/SyntaxHighlighter>
+    #include <KSyntaxHighlighting/Theme>
 #endif
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrent>
@@ -141,10 +141,14 @@ PreviewPanel::initUI()
 
     m_textEdit->setReadOnly(true);
 
+    if (!m_config.preview.font.empty())
+        m_textEdit->setFontFamily(
+            QString::fromStdString(m_config.preview.font));
+
 #ifdef NAVI_HAS_SYNTAX_HIGHLIGHTING
-    m_repo        = new KSyntaxHighlighting::Repository;
-    m_highlighter = new KSyntaxHighlighting::SyntaxHighlighter(
-        m_textEdit->document());
+    m_repo = new KSyntaxHighlighting::Repository;
+    m_highlighter
+        = new KSyntaxHighlighting::SyntaxHighlighter(m_textEdit->document());
     const bool dark = palette().color(QPalette::Base).lightness() < 128;
     m_highlighter->setTheme(m_repo->defaultTheme(
         dark ? KSyntaxHighlighting::Repository::DarkTheme
