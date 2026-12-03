@@ -7,7 +7,8 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 
-PathBar::PathBar(QWidget *parent) : QWidget(parent)
+PathBar::PathBar(const Config &config, QWidget *parent)
+    : m_config(config), QWidget(parent)
 {
     initUI();
     initConnections();
@@ -67,6 +68,9 @@ PathBar::initUI()
     m_upButton = new QPushButton(QIcon::fromTheme("go-up"), "", this);
     m_upButton->setEnabled(false);
 
+    m_refreshButton
+        = new QPushButton(QIcon::fromTheme("view-refresh"), "", this);
+
     m_pathEdit = new QLineEdit(this);
     m_pathEdit->setReadOnly(false);
     m_pathEdit->setFocusPolicy(Qt::ClickFocus);
@@ -77,11 +81,30 @@ PathBar::initUI()
     connect(m_pathEdit, &QLineEdit::textEdited, m_completer,
             &PathCompleter::update);
 
+    m_backButton->setFocusPolicy(Qt::ClickFocus);
+    m_upButton->setFocusPolicy(Qt::ClickFocus);
+    m_forwardButton->setFocusPolicy(Qt::ClickFocus);
+    m_refreshButton->setFocusPolicy(Qt::ClickFocus);
+
     layout->setContentsMargins(0, 0, 0, 0);
+
     layout->addWidget(m_backButton);
     layout->addWidget(m_forwardButton);
     layout->addWidget(m_upButton);
+    layout->addWidget(m_refreshButton);
     layout->addWidget(m_pathEdit);
+
+    if (!m_config.pathBar.backButtonVisible)
+        m_backButton->hide();
+
+    if (!m_config.pathBar.forwardButtonVisible)
+        m_forwardButton->hide();
+
+    if (!m_config.pathBar.upButtonVisible)
+        m_upButton->hide();
+
+    if (!m_config.pathBar.visible)
+        hide();
 
     setLayout(layout);
 }
@@ -105,6 +128,9 @@ PathBar::initConnections()
         }
         emit pathRequested(m_pathEdit->text());
     });
+
+    connect(m_refreshButton, &QPushButton::clicked, this,
+            [this]() { emit refreshRequested(); });
 
     connect(m_backButton, &QPushButton::clicked, this,
             [this]() { emit backRequested(); });

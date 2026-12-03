@@ -501,7 +501,14 @@ Navi::initLuaBindings()
 {
 
     static Group rootGroup, optsGroup, markGroup, sortGroup, previewGroup,
-        lineNumberGroup;
+        lineNumberGroup, pathBarGroup;
+
+    pathBarGroup.fields = {
+        boolField("visible", &m_config.pathBar.visible),
+        boolField("back_button_visible", &m_config.pathBar.backButtonVisible),
+        boolField("forward_button_visible", &m_config.pathBar.forwardButtonVisible),
+        boolField("up_button_visible", &m_config.pathBar.upButtonVisible),
+    };
 
     sortGroup.fields = {
         enumField("style", &m_config.sort.style,
@@ -545,6 +552,7 @@ Navi::initLuaBindings()
         subField("sort", &sortGroup),
         subField("preview", &previewGroup),
         subField("line_number", &lineNumberGroup),
+        subField("pathbar", &pathBarGroup),
     };
 
     rootGroup.fields = {

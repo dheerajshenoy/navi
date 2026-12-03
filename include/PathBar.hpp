@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Config.hpp"
+
 #include <QPushButton>
 #include <QWidget>
 
@@ -10,7 +12,7 @@ class PathBar : public QWidget
 {
     Q_OBJECT
 public:
-    PathBar(QWidget *parent = nullptr);
+    PathBar(const Config &config, QWidget *parent = nullptr);
     void setPath(const QString &path);
     void focusEdit();
 
@@ -29,12 +31,18 @@ public:
         m_upButton->setEnabled(enabled);
     }
 
+    void setRefreshEnabled(bool enabled)
+    {
+        m_refreshButton->setEnabled(enabled);
+    }
+
 signals:
     void pathRequested(const QString &path);
     void backRequested();
     void forwardRequested();
     void upRequested();
-    void cancelled(); // Esc
+    void cancelled();
+    void refreshRequested();
 
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
@@ -46,6 +54,9 @@ private:
     QPushButton *m_backButton    = nullptr;
     QPushButton *m_forwardButton = nullptr;
     QPushButton *m_upButton      = nullptr;
+    QPushButton *m_refreshButton = nullptr;
     QLineEdit *m_pathEdit        = nullptr;
     PathCompleter *m_completer   = nullptr;
+
+    const Config &m_config;
 };

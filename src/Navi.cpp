@@ -208,7 +208,7 @@ Navi::initUI()
 {
     QWidget *widget     = new QWidget();
     QVBoxLayout *layout = new QVBoxLayout();
-    m_pathBar           = new PathBar(this);
+    m_pathBar           = new PathBar(m_config, this);
     m_previewPanel      = new PreviewPanel(m_config, this);
     m_statusBar         = new StatusBar(this);
     m_searchBar         = new SearchBar(this);
@@ -434,6 +434,9 @@ Navi::initConnections()
         model()->setPath(path);
         focusView();
     });
+
+    connect(m_pathBar, &PathBar::refreshRequested, this,
+            [this]() { reloadKeepCursor(); });
 
     connect(m_pathBar, &PathBar::backRequested, this, [this]()
     {
