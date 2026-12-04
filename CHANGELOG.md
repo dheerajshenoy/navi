@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.1
+
+### Added
+- Lua event bus, key bindings, timers and logging API.
+- Lua stubs (type definitions for editor completion), installed with the app.
+- GIF preview support.
+- Pathbar config options and a refresh button.
+- Default key binding for rename.
+- Config options for the preview panel text font.
+- Mark, move and copy colors taken from config, with a tinted header.
+
+### Changed
+- Cursor moves to a surviving neighbor after trash or delete.
+- Text preview shows a dimmed notice when the file exceeds `preview.file_read_max_bytes`.
+
+### Fixed
+- Stale highlight state when switching the syntax definition in text preview.
+- Handling of the `.` (dot) directory.
+- Empty path in the pathbar.
+
 ## 0.1.0
 
 ### Added
