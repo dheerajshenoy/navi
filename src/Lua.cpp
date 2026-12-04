@@ -522,6 +522,7 @@ Navi::initLuaBindings()
     markGroup.fields = {
         enumField("style", &m_config.mark.style,
                   new std::vector<std::string>{"header", "background"}),
+        colorField("mark_color", m_config.mark.markColor),
         colorField("move_color", m_config.mark.moveColor),
         colorField("copy_color", m_config.mark.copyColor),
     };

@@ -36,7 +36,6 @@ Model::Model(const Config &config, QObject *parent)
     connect(m_fsWatcher, &QFileSystemWatcher::directoryChanged, m_reloadTimer,
             qOverload<>(&QTimer::start));
     connect(m_reloadTimer, &QTimer::timeout, this, &Model::reload);
-
 }
 
 Model::~Model()
@@ -114,9 +113,12 @@ Model::data(const QModelIndex &index, int role) const
             return m_markedHere.contains(entry.name);
 
         case Qt::BackgroundRole:
-            return m_config.mark.style == Config::MarkStyle::Background
+            // The header style needs the line-number header; without it,
+            // tint the row so marks stay visible
+            return (m_config.mark.style == Config::MarkStyle::Background
+                    || !m_config.line_number.enabled)
                            && m_markedHere.contains(entry.name)
-                       ? QVariant(m_markColor)
+                       ? QVariant(markColor())
                        : QVariant();
 
         case Qt::DecorationRole:
@@ -143,7 +145,7 @@ Model::headerData(int section, Qt::Orientation orientation, int role) const
     if (role == Qt::BackgroundRole
         && m_config.mark.style == Config::MarkStyle::Header
         && m_markedHere.contains(m_entries[section].name))
-        return m_markColor;
+        return markColor();
 
     if (role == Qt::DisplayRole)
     {
@@ -465,11 +467,29 @@ Model::clearMarks()
     }
 }
 
+// Mark tint for the pending operation, taken from the config
+QColor
+Model::markColor() const
+{
+    const float *c = m_config.mark.markColor;
+    switch (m_markOp)
+    {
+        case Operation::Move:
+            c = m_config.mark.moveColor;
+            break;
+        case Operation::Copy:
+            c = m_config.mark.copyColor;
+            break;
+        default:
+            break;
+    }
+    return QColor::fromRgbF(c[0], c[1], c[2], c[3]);
+}
+
 void
 Model::setMarkOperation(Operation op)
 {
-    m_markOp    = op;
-    m_markColor = OperationNames.at(op);
+    m_markOp = op;
 
     for (int row = 0; row < m_entries.size(); ++row)
         emitMarkChanged(row);

@@ -14,9 +14,35 @@
 #include <QUrl>
 #include <dirent.h>
 
+namespace
+{
+// Many Qt styles ignore BackgroundRole on headers, so paint the tint here
+class MarkHeader : public QHeaderView
+{
+public:
+    explicit MarkHeader(QWidget *parent)
+        : QHeaderView(Qt::Vertical, parent)
+    {
+    }
+
+protected:
+    void paintSection(QPainter *painter, const QRect &rect,
+                      int logicalIndex) const override
+    {
+        QHeaderView::paintSection(painter, rect, logicalIndex);
+        const QVariant bg
+            = model()->headerData(logicalIndex, Qt::Vertical,
+                                  Qt::BackgroundRole);
+        if (bg.canConvert<QColor>() && bg.value<QColor>().isValid())
+            painter->fillRect(rect, bg.value<QColor>());
+    }
+};
+} // namespace
+
 TableView::TableView(const Config &config, QWidget *parent)
     : m_config(config), QTableView(parent)
 {
+    setVerticalHeader(new MarkHeader(this));
     this->horizontalHeader()->setStretchLastSection(true);
     verticalHeader()->setMinimumWidth(40);
 

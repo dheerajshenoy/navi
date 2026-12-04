@@ -14,11 +14,6 @@ class QTimer;
 #include <QFutureWatcher>
 #include <QSet>
 
-const std::unordered_map<Operation, QColor> OperationNames
-    = {{Operation::Copy, QColor(0, 255, 0, 64)},
-       {Operation::Move, QColor(255, 0, 0, 64)},
-       {Operation::None, QColor(0, 0, 0, 0)}};
-
 class Model : public QAbstractItemModel
 {
     Q_OBJECT
@@ -163,7 +158,7 @@ private:
     QSet<QString> m_markedHere; // plain names marked in m_path (for data())
     const Config &m_config;
     Operation m_markOp              = Operation::None;
-    QColor m_markColor              = QColor(0, 255, 0, 64);
+    QColor markColor() const;
     QFileSystemWatcher *m_fsWatcher = nullptr;
     QTimer *m_reloadTimer           = nullptr;
     int m_currentRow                = -1;

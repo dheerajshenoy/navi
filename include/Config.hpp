@@ -36,8 +36,10 @@ struct Config
     struct Mark
     {
         MarkStyle style    = MarkStyle::Header;
-        float moveColor[4] = {0.0f, 255.0f, 0.0f, 1.0f};
-        float copyColor[4] = {255.0f, 255.0f, 0.0f, 1.0f};
+        // RGBA, each channel in 0..1
+        float markColor[4] = {0.0f, 0.0f, 1.0f, 0.25f};
+        float moveColor[4] = {1.0f, 0.0f, 0.0f, 0.25f};
+        float copyColor[4] = {0.0f, 1.0f, 0.0f, 0.25f};
     } mark;
 
     struct Sort
@@ -62,7 +64,7 @@ struct Config
 
     struct PathBar
     {
-        bool visible            = true;
+        bool visible              = true;
         bool backButtonVisible    = true;
         bool forwardButtonVisible = true;
         bool upButtonVisible      = true;
