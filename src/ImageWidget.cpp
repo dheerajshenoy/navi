@@ -5,8 +5,67 @@
 ImageWidget::ImageWidget(QWidget *parent) : QWidget(parent) {}
 
 void
+ImageWidget::stopMovie()
+{
+    if (!m_movie)
+        return;
+    m_movie->stop();
+    m_movie->deleteLater();
+    m_movie = nullptr;
+}
+
+bool
+ImageWidget::setMovie(const QString &path)
+{
+    stopMovie();
+    auto *movie = new QMovie(path, QByteArray(), this);
+    if (!movie->isValid() || movie->frameCount() == 1)
+    {
+        delete movie;
+        return false;
+    }
+
+    m_movie = movie;
+    connect(m_movie, &QMovie::frameChanged, this, [this]()
+    {
+        m_image = m_movie->currentImage();
+        m_cache = QPixmap();
+        update();
+    });
+    m_movie->jumpToFrame(0);
+    m_image = m_movie->currentImage();
+    m_cache = QPixmap();
+    if (isVisible())
+        m_movie->start();
+    update();
+    return true;
+}
+
+void
+ImageWidget::hideEvent(QHideEvent *event)
+{
+    if (m_movie)
+        m_movie->setPaused(true);
+    QWidget::hideEvent(event);
+}
+
+void
+ImageWidget::showEvent(QShowEvent *event)
+{
+    if (m_movie)
+    {
+        if (m_movie->state() == QMovie::NotRunning)
+            m_movie->start();
+        else
+            m_movie->setPaused(false);
+    }
+    QWidget::showEvent(event);
+}
+
+void
 ImageWidget::setImage(const QImage &image)
 {
+    stopMovie();
     m_image = image;
     m_cache = QPixmap();
     update();
@@ -15,6 +74,7 @@ ImageWidget::setImage(const QImage &image)
 void
 ImageWidget::clear()
 {
+    stopMovie();
     m_image = QImage();
     m_cache = QPixmap();
     update();

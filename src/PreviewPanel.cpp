@@ -489,6 +489,14 @@ PreviewPanel::setPath(const QString &path)
     }
 #endif
 
+    // Animated GIFs play in the image widget; a single-frame one falls
+    // through to the regular still-image path
+    if (mimeName == "image/gif" && m_imageWidget->setMovie(m_path))
+    {
+        setCurrentWidget(m_imageWidget);
+        return;
+    }
+
     if (mimeName.startsWith("image/"))
     {
         loadImageThumbnailAsync(m_path);
