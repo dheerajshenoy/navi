@@ -19,8 +19,8 @@
 #include "UniqueFd.hpp"
 #include "View.hpp"
 
-#include <QCloseEvent>
 #include <QApplication>
+#include <QCloseEvent>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -438,7 +438,14 @@ Navi::initConnections()
     connect(m_pathBar, &PathBar::pathRequested, this,
             [this](const QString &path)
     {
-        model()->setPath(path);
+        if (!path.isEmpty())
+        {
+            model()->setPath(QDir::rootPath());
+        }
+        else
+        {
+            model()->setPath(path);
+        }
         focusView();
     });
 
