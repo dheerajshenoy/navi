@@ -284,6 +284,37 @@ luaLog(lua_State *L)
     return 0;
 }
 
+// clang-format off
+/*lua
+  ---A color: "#rrggbb", "#rrggbbaa" or a table {r, g, b, a} (0-1 each).
+  ---@alias navi.Color string|number[]
+
+  ---How marked files are shown: a tint on the line-number cell or on the row.
+  ---@alias navi.MarkStyle "header"|"background"
+
+  ---How files are ordered.
+  ---@alias navi.SortStyle "none"|"modified_time"|"birth_time"|"extension"|"alphabetical"|"natural"|"size"
+
+  ---A handle returned by navi.on and navi.once.
+  ---@class navi.Listener
+  ---@field off fun(self: navi.Listener): boolean Remove the handler; returns whether it was still registered.
+
+  ---A handle returned by navi.after and navi.every.
+  ---@class navi.Timer
+  ---@field cancel fun(self: navi.Timer): boolean Stop the timer; returns whether it was still pending.
+
+  ---navi.opts can also be called with a table of options: navi.opts { ... }.
+  ---@class navi.opts
+  ---@overload fun(opts: navi.opts.options)
+
+  ---The table passed to navi.opts { ... }: any subset of navi.opts.
+  ---@class (partial) navi.opts.options : navi.opts
+
+  ---Quit navi
+  function navi.quit() end
+*/
+// clang-format on
+
 // ---------------------------------------------------------------------------
 // Events
 
@@ -312,8 +343,11 @@ checkEventType(lua_State *L, int arg)
 
 // clang-format off
 /*lua
-  ---Events: "startup" (the UI is up), "quit", "path.changed" (passes the new path).
-  ---@alias navi.Event "startup"|"quit"|"path.changed"
+  ---Names accepted by navi.on and navi.once.
+  ---@alias navi.Event
+  ---| "startup" # The UI is up (fires once).
+  ---| "quit" # The window is closing.
+  ---| "path.changed" # The current folder changed; its handler gets the new path.
 
   ---Register an event handler
   ---@param event navi.Event
@@ -841,61 +875,150 @@ Navi::initLuaBindings()
     static Group rootGroup, optsGroup, markGroup, sortGroup, previewGroup,
         lineNumberGroup, pathBarGroup;
 
+    // lua ---@class navi.opts.pathbar
     pathBarGroup.fields = {
+
+        // lua ---@field visible? boolean Whether the path bar is shown.
         boolField("visible", &m_config.pathBar.visible),
+
+        // lua ---@field back_button_visible? boolean Whether the back button
+        // is shown.
         boolField("back_button_visible", &m_config.pathBar.backButtonVisible),
+
+        // lua ---@field forward_button_visible? boolean Whether the forward
+        // button is shown.
         boolField("forward_button_visible",
                   &m_config.pathBar.forwardButtonVisible),
+
+        // lua ---@field up_button_visible? boolean Whether the up button is
+        // shown.
         boolField("up_button_visible", &m_config.pathBar.upButtonVisible),
     };
 
+    // lua ---@class navi.opts.sort
     sortGroup.fields = {
+
+        // lua ---@field style? navi.SortStyle How files are ordered.
         enumField("style", &m_config.sort.style,
                   new std::vector<std::string>{
                       "none", "modified_time", "birth_time", "extension",
                       "alphabetical", "natural", "size"}),
+
+        // lua ---@field case_sensitive? boolean Whether sorting distinguishes
+        // upper and lower case.
         boolField("case_sensitive", &m_config.sort.caseSensitive),
+
+        // lua ---@field reverse_order? boolean Whether to reverse the order.
         boolField("reverse_order", &m_config.sort.reverseOrder),
     };
 
+    // lua ---@class navi.opts.mark
     markGroup.fields = {
+
+        // lua ---@field style? navi.MarkStyle How marked files are shown.
         enumField("style", &m_config.mark.style,
                   new std::vector<std::string>{"header", "background"}),
+
+        // lua ---@field mark_color? navi.Color Tint of plain marks.
         colorField("mark_color", m_config.mark.markColor),
+
+        // lua ---@field move_color? navi.Color Tint of marks waiting to be
+        // moved.
         colorField("move_color", m_config.mark.moveColor),
+
+        // lua ---@field copy_color? navi.Color Tint of marks waiting to be
+        // copied.
         colorField("copy_color", m_config.mark.copyColor),
     };
 
+    // lua ---@class navi.opts.preview
     previewGroup.fields = {
+
+        // lua ---@field wrap_text? boolean Whether to wrap long lines of text
+        // previews.
         boolField("wrap_text", &m_config.preview.wrapText),
+
+        // lua ---@field max_width? integer Maximum preview width in pixels; -1
+        // for no limit.
         intField("max_width", &m_config.preview.maxWidth, -1),
+
+        // lua ---@field max_height? integer Maximum preview height in pixels;
+        // -1 for no limit.
         intField("max_height", &m_config.preview.maxHeight, -1),
+
+        // lua ---@field image_render_delay? integer Delay in milliseconds
+        // before an image preview is rendered.
         intField("image_render_delay", &m_config.preview.imageRenderDelay, 0),
+
+        // lua ---@field font? string Font family of the text preview; empty
+        // for the default.
         stringField("font", &m_config.preview.font),
+
+        // lua ---@field font_size? integer Font size of the text preview; at
+        // least 1.
         intField("font_size", &m_config.preview.fontSize, 1),
+
+        // lua ---@field syntax_highlight? boolean Whether text previews are
+        // syntax highlighted.
         boolField("syntax_highlight", &m_config.preview.syntaxHighlight),
+
+        // lua ---@field file_read_max_bytes? integer How many bytes of a file
+        // the text preview reads.
         intField("file_read_max_bytes", &m_config.preview.fileReadMaxBytes, 0),
     };
 
+    // lua ---@class navi.opts.line_number
     lineNumberGroup.fields = {
+
+        // lua ---@field enabled? boolean Whether line numbers are shown.
         boolField("enabled", &m_config.line_number.enabled),
+
+        // lua ---@field relative? boolean Whether numbers are relative to the
+        // cursor.
         boolField("relative", &m_config.line_number.relative),
     };
 
+    // lua ---@class navi.opts
     optsGroup.fields = {
+
+        // lua ---@field show_hidden? boolean Whether hidden files are shown.
         boolField("show_hidden", &m_config.showHiddenFiles),
+
+        // lua ---@field show_symlinks? boolean Whether symlinks are shown.
         boolField("show_symlinks", &m_config.showSymlinks),
+
+        // lua ---@field show_icons? boolean Whether file icons are shown.
         boolField("show_icons", &m_config.showIcons),
+
+        // lua ---@field double_click_to_open? boolean Whether a double click
+        // (rather than a single one) opens an entry.
         boolField("double_click_to_open", &m_config.doubleClickToOpen),
+
+        // lua ---@field scroll_off? integer Rows kept visible around the
+        // cursor.
         intField("scroll_off", &m_config.scrollOff, 0),
+
+        // lua ---@field mark navi.opts.mark Mark display.
         subField("mark", &markGroup),
+
+        // lua ---@field sort navi.opts.sort Sorting.
         subField("sort", &sortGroup),
+
+        // lua ---@field preview navi.opts.preview The preview panel.
         subField("preview", &previewGroup),
+
+        // lua ---@field line_number navi.opts.line_number Line numbers.
         subField("line_number", &lineNumberGroup),
+
+        // lua ---@field pathbar navi.opts.pathbar The path bar.
         subField("pathbar", &pathBarGroup),
     };
 
+    // lua ---@class navi
     rootGroup.fields = {
+
+        // lua ---@field opts navi.opts Options. Assign them one by one
+        // (navi.opts.show_hidden = true) or call it with a table.
         subField("opts", &optsGroup),
 
         funcField("quit", luaCall<&Navi::quit>),
