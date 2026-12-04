@@ -870,12 +870,11 @@ Navi::onCommandRequested()
 
 // Reload the current directory and put the cursor back on the same entry
 void
-Navi::reloadKeepCursor()
+Navi::reloadKeepCursor(QModelIndex index)
 {
-    const QString name
-        = model()
-              ->data(tableView()->currentIndex(), Model::NameRole)
-              .toString();
+    if (!index.isValid())
+        index = tableView()->currentIndex();
+    const QString name = model()->data(index, Model::NameRole).toString();
     model()->setPath(model()->path(), name);
 }
 
@@ -1548,7 +1547,7 @@ Navi::trash()
 
     QMessageBox::StandardButton reply = QMessageBox::question(
         this, "Confirm Trash",
-        QString("Are you sure you want to move %1 file(s) to trash?")
+        QString("<b>Trash</b> %1 file(s)?")
             .arg(markedFiles.size()),
         QMessageBox::Yes | QMessageBox::No);
 
@@ -1563,7 +1562,10 @@ Navi::trash()
                                                          error);
         }
         model()->clearMarks();
-        reloadKeepCursor();
+
+        QModelIndex index = tableView()->currentIndex().siblingAtRow(
+            qMax(0, tableView()->currentIndex().row() - 1));
+        reloadKeepCursor(index);
 
         if (!failures.isEmpty())
             qWarning().noquote()
@@ -1587,7 +1589,7 @@ Navi::permanentDelete()
 
     QMessageBox::StandardButton reply = QMessageBox::question(
         this, "Confirm Delete",
-        QString("Are you sure you want to permanently delete %1 file(s)?")
+        QString("<b>Permanently delete</b> %1 file(s)?")
             .arg(markedFiles.size()),
         QMessageBox::Yes | QMessageBox::No);
 

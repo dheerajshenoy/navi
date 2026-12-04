@@ -72,7 +72,7 @@ private:
     void onSearchRequested(bool backward = false);
     void onCommandRequested();
     void runShell(const QString &command);
-    void reloadKeepCursor();
+    void reloadKeepCursor(QModelIndex index = QModelIndex());
     void updateNavButtons();
     void onSearchTextChanged(const QString &text);
     void selectSearchMatch(int matchIndex);
