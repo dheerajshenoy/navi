@@ -3,7 +3,14 @@
 #include "Config.hpp"
 #include "Navi.hpp"
 
+#include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTimer>
+#include <cctype>
+#include <cmath>
+#include <cstring>
+#include <memory>
+#include <unordered_map>
 #include <cfloat>
 #include <climits>
 
@@ -123,6 +130,337 @@ naviFrom(lua_State *L)
     auto *navi = static_cast<Navi *>(lua_touserdata(L, -1));
     lua_pop(L, 1);
     return navi;
+}
+
+// Lua function that calls a no-argument MuWM method.
+template <void (Navi::*Method)()>
+int
+luaCall(lua_State *L)
+{
+    (naviFrom(L)->*Method)();
+    return 0;
+}
+
+// Releases a Lua registry ref when the last copy of its handler is destroyed.
+struct LuaRef
+{
+    lua_State *L;
+    int ref;
+
+    LuaRef(lua_State *L, int ref) : L(L), ref(ref) {}
+    LuaRef(const LuaRef &) = delete;
+    ~LuaRef()
+    {
+        luaL_unref(L, LUA_REGISTRYINDEX, ref);
+    }
+};
+
+// Handlers always run on the main thread, even if registered from a coroutine.
+lua_State *
+mainThread(lua_State *L)
+{
+    lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
+    lua_State *main = lua_tothread(L, -1);
+    lua_pop(L, 1);
+    return main;
+}
+
+int
+traceback(lua_State *L)
+{
+    luaL_traceback(L, L, lua_tostring(L, 1), 1);
+    return 1;
+}
+
+// Pushes the handler arguments for an event; returns how many.
+int
+pushEventData(lua_State *L, const EventData &data)
+{
+    if (const auto *p = std::get_if<PathChanged>(&data))
+    {
+        lua_pushstring(L, p->path.c_str());
+        return 1;
+    }
+    return 0;
+}
+
+void
+callRef(lua_State *L, int ref, const EventData &data)
+{
+    lua_pushcfunction(L, traceback);
+    const int msgh = lua_gettop(L);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+    const int nargs = pushEventData(L, data);
+    if (lua_pcall(L, nargs, 0, msgh) != LUA_OK)
+    {
+        qCritical().noquote() << "lua handler:" << lua_tostring(L, -1);
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1); // the traceback function
+}
+
+// clang-format off
+/*lua
+  ---Bind keys to actions. An action is a Lua function or the name of a
+  ---command (optionally followed by arguments, e.g. "goto_tab 2"). Call it
+  ---with one key sequence and an action, or with a table of
+  ---`["<C-n>"] = action` entries. Binding a key again replaces the old action.
+  ---@param keys string|table<string, fun()|string> A vim-style key like "gg" or "<C-n>", or a table of keys to actions
+  ---@param action? fun()|string The function to call or command to run; only when `keys` is a string
+  ---@param mode? string "files", "marks" or "" (default) for every tab
+  function navi.bind(keys, action, mode) end
+*/
+// clang-format on
+void
+bindOne(lua_State *L, int spec, int action, const QString &mode)
+{
+    if (lua_type(L, spec) != LUA_TSTRING)
+        luaL_error(L, "navi.bind: keys must be strings like \"gg\" or "
+                      "\"<C-n>\"");
+    if (lua_type(L, action) != LUA_TFUNCTION
+        && lua_type(L, action) != LUA_TSTRING)
+        luaL_error(L, "navi.bind: the action must be a function or a command");
+
+    Navi *navi         = naviFrom(L);
+    const QString keys = QString::fromUtf8(lua_tostring(L, spec));
+    QString command, args;
+
+    if (lua_type(L, action) == LUA_TFUNCTION)
+    {
+        lua_pushvalue(L, action);
+        auto ref = std::make_shared<LuaRef>(mainThread(L),
+                                            luaL_ref(L, LUA_REGISTRYINDEX));
+        // Anonymous command; the "lua:" prefix keeps it out of completions
+        command = QStringLiteral("lua:") + QString::number(ref->ref) + ':'
+                  + keys;
+        navi->addCommand(command, [ref](int, const QString &)
+        { callRef(ref->L, ref->ref, EventData{}); });
+    }
+    else
+    {
+        const QString text = QString::fromUtf8(lua_tostring(L, action)).trimmed();
+        const qsizetype sp = text.indexOf(QRegularExpression("\\s"));
+        command            = sp < 0 ? text : text.left(sp);
+        args               = sp < 0 ? QString() : text.mid(sp).trimmed();
+    }
+    navi->addBinding(keys, command, args, mode);
+}
+
+int
+luaBind(lua_State *L)
+{
+    if (lua_type(L, 1) != LUA_TTABLE)
+    {
+        const QString mode = lua_isnoneornil(L, 3)
+                                 ? QString()
+                                 : QString::fromUtf8(luaL_checkstring(L, 3));
+        bindOne(L, 1, 2, mode);
+        return 0;
+    }
+
+    const QString mode = lua_isnoneornil(L, 2)
+                             ? QString()
+                             : QString::fromUtf8(luaL_checkstring(L, 2));
+    lua_pushnil(L);
+    while (lua_next(L, 1) != 0)
+    {
+        bindOne(L, lua_gettop(L) - 1, lua_gettop(L), mode); // key, value
+        lua_pop(L, 1);
+    }
+    return 0;
+}
+
+// clang-format off
+/*lua
+  ---Write a message to the log
+  ---@param message string
+  function navi.log(message) end
+*/
+// clang-format on
+int
+luaLog(lua_State *L)
+{
+    qInfo().noquote() << "lua:" << luaL_checkstring(L, 1);
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Events
+
+struct EventName
+{
+    const char *name;
+    EventType type;
+};
+
+constexpr EventName kEventNames[] = {
+    {"startup", EventType::Startup},
+    {"quit", EventType::Quit},
+    {"path.changed", EventType::PathChanged},
+};
+
+EventType
+checkEventType(lua_State *L, int arg)
+{
+    const char *name = luaL_checkstring(L, arg);
+    for (const EventName &e : kEventNames)
+        if (std::strcmp(name, e.name) == 0)
+            return e.type;
+    luaL_error(L, "unknown event '%s'", name);
+    return EventType::Startup; // not reached
+}
+
+// clang-format off
+/*lua
+  ---Events: "startup" (the UI is up), "quit", "path.changed" (passes the new path).
+  ---@alias navi.Event "startup"|"quit"|"path.changed"
+
+  ---Register an event handler
+  ---@param event navi.Event
+  ---@param handler fun(arg?: string)
+  ---@return navi.Listener listener Call listener:off() to remove the handler
+  function navi.on(event, handler) end
+
+  ---Register a handler that runs once, on the next occurrence of the event
+  ---@param event navi.Event
+  ---@param handler fun(arg?: string)
+  ---@return navi.Listener listener Call listener:off() to remove the handler
+  function navi.once(event, handler) end
+*/
+// clang-format on
+template <bool Once>
+int
+luaOn(lua_State *L)
+{
+    const EventType type = checkEventType(L, 1);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+
+    lua_pushvalue(L, 2);
+    auto ref = std::make_shared<LuaRef>(mainThread(L),
+                                        luaL_ref(L, LUA_REGISTRYINDEX));
+
+    const int id = naviFrom(L)->eventBus().add(
+        type, [ref](const EventData &data) { callRef(ref->L, ref->ref, data); },
+        Once);
+
+    lua_createtable(L, 0, 1);
+    lua_pushinteger(L, id);
+    lua_setfield(L, -2, "id");
+    luaL_setmetatable(L, "navi.listener");
+    return 1;
+}
+
+int
+listenerOff(lua_State *L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_getfield(L, 1, "id");
+    const int id = static_cast<int>(luaL_checkinteger(L, -1));
+    lua_pushboolean(L, naviFrom(L)->eventBus().remove(id));
+    return 1;
+}
+
+// ---------------------------------------------------------------------------
+// Timers
+
+std::unordered_map<uint64_t, QTimer *> g_timers;
+uint64_t g_nextTimerId = 1;
+
+bool
+cancelTimer(uint64_t id)
+{
+    auto it = g_timers.find(id);
+    if (it == g_timers.end())
+        return false;
+    QTimer *t = it->second;
+    g_timers.erase(it);
+    t->stop();
+    t->deleteLater(); // may be called from the timer's own handler
+    return true;
+}
+
+int
+addTimer(lua_State *L, bool repeat)
+{
+    const lua_Integer ms = luaL_checkinteger(L, 1);
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+    if (ms < 1 || ms > INT_MAX)
+        return luaL_error(L, "the interval must be between 1 and %d ms",
+                          INT_MAX);
+
+    lua_pushvalue(L, 2);
+    auto fn = std::make_shared<LuaRef>(mainThread(L),
+                                       luaL_ref(L, LUA_REGISTRYINDEX));
+
+    const uint64_t id = g_nextTimerId++;
+    auto *timer       = new QTimer(naviFrom(L));
+    timer->setInterval(static_cast<int>(ms));
+    timer->setSingleShot(!repeat);
+    QObject::connect(timer, &QTimer::timeout, timer, [id, fn, repeat]
+    {
+        callRef(fn->L, fn->ref, EventData{});
+        if (!repeat)
+            cancelTimer(id);
+    });
+    g_timers[id] = timer;
+    timer->start();
+
+    lua_createtable(L, 0, 1);
+    lua_pushinteger(L, static_cast<lua_Integer>(id));
+    lua_setfield(L, -2, "id");
+    luaL_setmetatable(L, "navi.timer");
+    return 1;
+}
+
+// clang-format off
+/*lua
+  ---Call a function once after a delay
+  ---@param ms integer Delay in milliseconds, at least 1
+  ---@param fn fun()
+  ---@return navi.Timer timer Call timer:cancel() to stop it
+  function navi.after(ms, fn) end
+
+  ---Call a function repeatedly
+  ---@param ms integer Interval in milliseconds, at least 1
+  ---@param fn fun()
+  ---@return navi.Timer timer Call timer:cancel() to stop it
+  function navi.every(ms, fn) end
+*/
+// clang-format on
+int
+luaAfter(lua_State *L)
+{
+    return addTimer(L, false);
+}
+
+int
+luaEvery(lua_State *L)
+{
+    return addTimer(L, true);
+}
+
+int
+timerCancel(lua_State *L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_getfield(L, 1, "id");
+    lua_pushboolean(
+        L, cancelTimer(static_cast<uint64_t>(luaL_checkinteger(L, -1))));
+    return 1;
+}
+
+// A metatable whose __index holds a single method, for the small token tables
+// returned by navi.on and navi.after.
+void
+registerToken(lua_State *L, const char *mt, const char *method,
+              lua_CFunction fn)
+{
+    luaL_newmetatable(L, mt);
+    lua_newtable(L);
+    lua_pushcfunction(L, fn);
+    lua_setfield(L, -2, method);
+    lua_setfield(L, -2, "__index");
+    lua_pop(L, 1);
 }
 
 bool
@@ -506,7 +844,8 @@ Navi::initLuaBindings()
     pathBarGroup.fields = {
         boolField("visible", &m_config.pathBar.visible),
         boolField("back_button_visible", &m_config.pathBar.backButtonVisible),
-        boolField("forward_button_visible", &m_config.pathBar.forwardButtonVisible),
+        boolField("forward_button_visible",
+                  &m_config.pathBar.forwardButtonVisible),
         boolField("up_button_visible", &m_config.pathBar.upButtonVisible),
     };
 
@@ -558,7 +897,18 @@ Navi::initLuaBindings()
 
     rootGroup.fields = {
         subField("opts", &optsGroup),
+
+        funcField("quit", luaCall<&Navi::quit>),
+        funcField("bind", luaBind),
+        funcField("on", luaOn<false>),
+        funcField("once", luaOn<true>),
+        funcField("after", luaAfter),
+        funcField("every", luaEvery),
+        funcField("log", luaLog),
     };
+
+    registerToken(m_lua, "navi.listener", "off", listenerOff);
+    registerToken(m_lua, "navi.timer", "cancel", timerCancel);
 
     lua_pushlightuserdata(m_lua, this);
     lua_rawsetp(m_lua, LUA_REGISTRYINDEX, &kRKey);

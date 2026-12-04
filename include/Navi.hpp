@@ -1,10 +1,12 @@
 #pragma once
 
 #include "Config.hpp"
+#include "EventBus.hpp"
 #include "Operation.hpp"
 #include "argparse.hpp"
 
 #include <QList>
+#include <functional>
 #include <QMainWindow>
 #include <QPointer>
 #include <unordered_map>
@@ -57,8 +59,27 @@ public:
     void trash();
     void permanentDelete();
     void rename();
+    void quit();
+
+    // Used by the Lua API
+    EventBus &eventBus()
+    {
+        return m_eventBus;
+    }
+    void addCommand(const QString &name,
+                    std::function<void(int count, const QString &args)> fn)
+    {
+        m_commandMap[name] = std::move(fn);
+    }
+    // Queued until the key handler exists; user bindings override defaults
+    void addBinding(const QString &keys, const QString &command,
+                    const QString &args, const QString &mode)
+    {
+        m_pendingBinds.push_back({keys, command, args, mode});
+    }
 
 protected:
+    void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *obj, QEvent *event) override;
 
 private:
@@ -138,4 +159,10 @@ private:
     QString m_configError; // set by loadConfig(), shown once the UI exists
     // EventBus m_eventBus;
     bool m_visualSelectionMode = false;
+    EventBus m_eventBus;
+    struct PendingBind
+    {
+        QString keys, command, args, mode;
+    };
+    QList<PendingBind> m_pendingBinds;
 };

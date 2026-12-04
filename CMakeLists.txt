@@ -93,6 +93,7 @@ add_executable(${PROJECT_NAME}
     src/DeviceList.cpp
     src/DeviceModel.cpp
     src/Lua.cpp
+    src/EventBus.cpp
 
     include/TableView.hpp
     include/View.hpp
@@ -118,6 +119,7 @@ add_executable(${PROJECT_NAME}
     include/PropertiesDialog.hpp
     include/DeviceList.hpp
     include/DeviceModel.hpp
+    include/EventBus.hpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

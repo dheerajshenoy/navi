@@ -2,6 +2,7 @@
 
 #include "CommandBar.hpp"
 #include "DeviceList.hpp"
+#include "Events.hpp"
 #include "FileOps.hpp"
 #include "Job.hpp"
 #include "JobList.hpp"
@@ -18,6 +19,7 @@
 #include "UniqueFd.hpp"
 #include "View.hpp"
 
+#include <QCloseEvent>
 #include <QApplication>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -185,6 +187,8 @@ Navi::Navi(const argparse::ArgumentParser &parser, QWidget *parent)
 
     if (!m_configError.isEmpty())
         m_statusBar->showMessage("Config error: " + m_configError, 10000);
+
+    m_eventBus.dispatch(EventType::Startup);
 
     // Application-wide so Alt bindings (tab switching) also work while another
     // tab, such as the mark list, has the focus
@@ -643,6 +647,11 @@ Navi::initShortcuts()
     files("D", "delete");
 
     marks("d", "unmark");
+
+    // From the user's config; bound last so they replace the defaults
+    for (const PendingBind &b : m_pendingBinds)
+        m_keys->bind(b.keys, b.command, b.args, b.mode);
+    m_pendingBinds.clear();
 
     m_keys->setMode(m_tabWidget->currentMode());
 }
@@ -1117,6 +1126,12 @@ Navi::handleDrop(const QStringList &paths, const QString &dstDir,
 void
 Navi::initCommandMap()
 {
+    m_commandMap["quit"] = [this](int count, const QString &)
+    {
+        (void)count;
+        quit();
+    };
+
     m_commandMap["preview"] = [this](int count, const QString &)
     {
         (void)count;
@@ -1437,7 +1452,8 @@ Navi::initCommandMap()
 
     QStringList names;
     for (const auto &entry : m_commandMap)
-        names << entry.first;
+        if (!entry.first.startsWith(QLatin1String("lua:")))
+            names << entry.first;
     names.sort();
     m_commandBar->setCompletions(names);
 }
@@ -1547,8 +1563,7 @@ Navi::trash()
 
     QMessageBox::StandardButton reply = QMessageBox::question(
         this, "Confirm Trash",
-        QString("<b>Trash</b> %1 file(s)?")
-            .arg(markedFiles.size()),
+        QString("<b>Trash</b> %1 file(s)?").arg(markedFiles.size()),
         QMessageBox::Yes | QMessageBox::No);
 
     if (reply == QMessageBox::Yes)
@@ -1587,11 +1602,11 @@ Navi::permanentDelete()
                                model()->data(cur, Model::NameRole).toString());
     }
 
-    QMessageBox::StandardButton reply = QMessageBox::question(
-        this, "Confirm Delete",
-        QString("<b>Permanently delete</b> %1 file(s)?")
-            .arg(markedFiles.size()),
-        QMessageBox::Yes | QMessageBox::No);
+    QMessageBox::StandardButton reply
+        = QMessageBox::question(this, "Confirm Delete",
+                                QString("<b>Permanently delete</b> %1 file(s)?")
+                                    .arg(markedFiles.size()),
+                                QMessageBox::Yes | QMessageBox::No);
 
     if (reply == QMessageBox::Yes)
     {
@@ -1662,7 +1677,11 @@ void
 Navi::setPath(const QString &path)
 {
     if (auto *v = currentView())
+    {
         v->setPath(path);
+        m_eventBus.dispatch(EventType::PathChanged,
+                            PathChanged{path.toStdString()});
+    }
 }
 
 View *
@@ -1724,4 +1743,17 @@ Navi::showContextMenu(View *view, const QPoint &pos)
     add("Properties", "properties");
 
     menu.exec(globalPos);
+}
+
+void
+Navi::quit()
+{
+    close();
+}
+
+void
+Navi::closeEvent(QCloseEvent *event)
+{
+    m_eventBus.dispatch(EventType::Quit);
+    QMainWindow::closeEvent(event);
 }
