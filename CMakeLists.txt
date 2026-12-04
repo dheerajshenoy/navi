@@ -187,3 +187,8 @@ endif()
 install(TARGETS ${PROJECT_NAME}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
+
+# LuaLS stubs, for pointing an editor's `workspace.library` at.
+install(FILES lua/navi.lua
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/${PROJECT_NAME}/lua
+)
