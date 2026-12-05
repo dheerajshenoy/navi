@@ -6,11 +6,13 @@
 #include "argparse.hpp"
 
 #include <QList>
-#include <functional>
 #include <QMainWindow>
 #include <QPointer>
+#include <functional>
 #include <unordered_map>
 
+class BookmarkManager;
+class BookmarkList;
 class DeviceList;
 class View;
 class TabWidget;
@@ -124,6 +126,8 @@ private:
     bool markListActive() const;
     Model *model() const;
     TableView *tableView() const;
+    QString bookmarkFile() const;
+    void openOrSwitch(QWidget *widget, const QString &title);
 
 private:
     QPointer<View> m_activeView;  // last View tab that was current
@@ -150,9 +154,11 @@ private:
     std::unordered_map<QString,
                        std::function<void(int count, const QString &args)>>
         m_commandMap;
-    Operation m_pendingOp    = Operation::None;
-    JobList *m_jobList       = nullptr;
-    DeviceList *m_deviceList = nullptr;
+    Operation m_pendingOp              = Operation::None;
+    JobList *m_jobList                 = nullptr;
+    DeviceList *m_deviceList           = nullptr;
+    BookmarkList *m_bookmarkList       = nullptr;
+    BookmarkManager *m_bookmarkManager = nullptr;
 
     Config m_config;
     lua_State *m_lua = nullptr;

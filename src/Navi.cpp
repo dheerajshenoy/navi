@@ -1,5 +1,7 @@
 #include "Navi.hpp"
 
+#include "BookmarkList.hpp"
+#include "BookmarkManager.hpp"
 #include "CommandBar.hpp"
 #include "DeviceList.hpp"
 #include "Events.hpp"
@@ -24,6 +26,7 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFileInfo>
 #include <QDrag>
 #include <QFontMetrics>
 #include <QInputDialog>
@@ -227,6 +230,10 @@ Navi::initUI()
     m_tabWidget = new TabWidget(this);
     m_tabWidget->setMode(m_markList, "marks");
 
+    m_bookmarkManager = new BookmarkManager(this);
+    m_bookmarkManager->load(bookmarkFile());
+    m_bookmarkList = new BookmarkList(m_bookmarkManager, this);
+    m_tabWidget->setMode(m_bookmarkList, "bookmarks");
     m_deviceList = new DeviceList(this);
 
     // One preview shared by all tabs; each tab is a View (Model + TableView)
@@ -405,6 +412,10 @@ Navi::onCurrentTabChanged(int index)
         // The mark list: keep showing the last View, give the list the keys
         if (m_tabWidget->widget(index) == m_markList)
             m_markList->focusList();
+
+        if (m_tabWidget->widget(index) == m_bookmarkList)
+            m_bookmarkList->focusList();
+
         return;
     }
     m_activeView = view;
@@ -428,6 +439,25 @@ Navi::initConnections()
         model()->setPath(mountPoint);
         focusView();
     });
+
+    connect(m_bookmarkList, &BookmarkList::bookmarkActivated, this,
+            [this](const QString &path)
+    {
+        const QFileInfo info(path);
+        if (!info.exists())
+            return;
+        if (info.isDir())
+            model()->setPath(path);
+        else
+            model()->setPath(info.absolutePath(), info.fileName());
+        focusView();
+    });
+
+    connect(m_bookmarkList, &BookmarkList::bookmarkRemoveRequested,
+            m_bookmarkManager, &BookmarkManager::removeBookmark);
+
+    connect(m_bookmarkManager, &BookmarkManager::changed, this,
+            [this]() { m_bookmarkManager->save(bookmarkFile()); });
 
     connect(m_tabWidget, &TabWidget::tabCloseRequested, this,
             &Navi::onTabCloseRequested);
@@ -620,14 +650,19 @@ Navi::initShortcuts()
     m_keys->bind("gg", "goto_first");
     m_keys->bind("r", "rename");
 
-    // Mode-specific: override or extend the global keys for one kind of tab
     const auto files = [this](const QString &keys, const QString &cmd)
     {
         m_keys->bind(keys, cmd, QString(), "files");
     };
+
     const auto marks = [this](const QString &keys, const QString &cmd)
     {
         m_keys->bind(keys, cmd, QString(), "marks");
+    };
+
+    const auto bookmarks = [this](const QString &keys, const QString &cmd)
+    {
+        m_keys->bind(keys, cmd, QString(), "bookmarks");
     };
 
     files("J", "preview_next_page");
@@ -654,6 +689,8 @@ Navi::initShortcuts()
     files("D", "delete");
 
     marks("d", "unmark");
+
+    bookmarks("D", "remove_bookmark");
 
     // From the user's config; bound last so they replace the defaults
     for (const PendingBind &b : m_pendingBinds)
@@ -1145,15 +1182,10 @@ Navi::initCommandMap()
         m_previewPanel->setVisible(!m_previewPanel->isVisible());
     };
 
-    m_commandMap["devices"] = [this](int count, const QString &)
+    m_commandMap["list_devices"] = [this](int count, const QString &)
     {
         (void)count;
-        // Already open: just switch to it
-        int index = m_tabWidget->indexOf(m_deviceList);
-        if (index == -1)
-            index = m_tabWidget->addTab(m_deviceList, "Devices List");
-        m_tabWidget->setCurrentIndex(index);
-        m_deviceList->show(); // hidden when its tab was closed
+        openOrSwitch(m_deviceList, "Devices");
     };
 
     m_commandMap["properties"] = [this](int count, const QString &)
@@ -1354,6 +1386,28 @@ Navi::initCommandMap()
         onSearchRequested(true);
     };
 
+    m_commandMap["list_bookmarks"] = [this](int count, const QString &)
+    {
+        (void)count;
+        openOrSwitch(m_bookmarkList, "Bookmarks");
+    };
+
+    m_commandMap["bookmark_add"] = [this](int, const QString &)
+    {
+        const QModelIndex idx = tableView()->currentIndex();
+        if (!idx.isValid())
+            return;
+        const QString name = model()->data(idx, Model::NameRole).toString();
+        m_bookmarkManager->addBookmark(
+            QDir(model()->path()).filePath(name));
+    };
+
+    m_commandMap["remove_bookmark"] = [this](int, const QString &)
+    {
+        if (m_tabWidget->currentWidget() == m_bookmarkList)
+            m_bookmarkList->removeCurrent();
+    };
+
     m_commandMap["command"] = [this](int count, const QString &)
     {
         (void)count;
@@ -1406,16 +1460,10 @@ Navi::initCommandMap()
         reloadKeepCursor();
     };
 
-    m_commandMap["marks"] = [this](int count, const QString &)
+    m_commandMap["list_marks"] = [this](int count, const QString &)
     {
         (void)count;
-
-        // Already open: just switch to it
-        int index = m_tabWidget->indexOf(m_markList);
-        if (index == -1)
-            index = m_tabWidget->addTab(m_markList, "Mark List");
-        m_tabWidget->setCurrentIndex(index);
-        m_markList->show(); // hidden when its tab was closed
+        openOrSwitch(m_markList, "Mark List");
     };
 
     m_commandMap["move"] = [this](int count, const QString &)
@@ -1432,6 +1480,12 @@ Navi::initCommandMap()
         m_pendingOp   = Operation::Copy;
         m_pendingView = currentView();
         model()->setMarkOperation(Operation::Copy);
+    };
+
+    m_commandMap["list_jobs"] = [this](int count, const QString &)
+    {
+        (void)count;
+        m_jobList->show();
     };
 
     m_commandMap["cancel_job"] = [this](int, const QString &)
@@ -1763,4 +1817,21 @@ Navi::closeEvent(QCloseEvent *event)
 {
     m_eventBus.dispatch(EventType::Quit);
     QMainWindow::closeEvent(event);
+}
+
+QString
+Navi::bookmarkFile() const
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
+           + QStringLiteral("/bookmarks.json");
+}
+
+void
+Navi::openOrSwitch(QWidget *widget, const QString &title)
+{
+    int index = m_tabWidget->indexOf(widget);
+    if (index == -1)
+        index = m_tabWidget->addTab(widget, title);
+    m_tabWidget->setCurrentIndex(index);
+    widget->show(); // hidden when its tab was closed
 }
