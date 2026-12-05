@@ -468,14 +468,7 @@ Navi::initConnections()
     connect(m_pathBar, &PathBar::pathRequested, this,
             [this](const QString &path)
     {
-        if (!path.isEmpty())
-        {
-            model()->setPath(QDir::rootPath());
-        }
-        else
-        {
-            model()->setPath(path);
-        }
+        model()->setPath(path.isEmpty() ? QDir::rootPath() : path);
         focusView();
     });
 
