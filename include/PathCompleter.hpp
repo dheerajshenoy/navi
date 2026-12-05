@@ -30,8 +30,8 @@ private:
 
     QStringListModel m_model;
     QFutureWatcher<QStringList> m_watcher;
-    QString m_typedDir; // directory part as typed, e.g. "~/Do" -> "~/"
-    QString m_realDir;  // same with "~" expanded
+    QString m_typedDir;  // directory part as typed, e.g. "~/Do" -> "~/"
+    QString m_realDir;   // same with "~" expanded
     QStringList m_names; // subdirectories of m_realDir
     bool m_showHidden = false;
     bool m_loaded     = false;

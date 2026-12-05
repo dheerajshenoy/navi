@@ -94,6 +94,8 @@ add_executable(${PROJECT_NAME}
     src/DeviceModel.cpp
     src/Lua.cpp
     src/EventBus.cpp
+    src/BookmarkManager.cpp
+    src/BookmarkList.cpp
 
     include/TableView.hpp
     include/View.hpp
@@ -120,6 +122,8 @@ add_executable(${PROJECT_NAME}
     include/DeviceList.hpp
     include/DeviceModel.hpp
     include/EventBus.hpp
+    include/BookmarkManager.hpp
+    include/BookmarkList.hpp
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

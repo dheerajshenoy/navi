@@ -60,12 +60,12 @@ private:
     QTextEdit *m_textEdit      = nullptr;
     ImageWidget *m_imageWidget = nullptr;
 #ifdef NAVI_HAS_SYNTAX_HIGHLIGHTING
-    KSyntaxHighlighting::Repository *m_repo           = nullptr;
+    KSyntaxHighlighting::Repository *m_repo               = nullptr;
     KSyntaxHighlighting::SyntaxHighlighter *m_highlighter = nullptr;
 #endif
-    int m_currentPage          = 0;
-    int m_pageCount            = 0;
-    bool m_isDjVu              = false; // current document is DjVu (else MuPDF)
+    int m_currentPage = 0;
+    int m_pageCount   = 0;
+    bool m_isDjVu     = false; // current document is DjVu (else MuPDF)
 #ifdef NAVI_HAS_LIBARCHIVE
     QTreeWidget *m_archiveTreeWidget = nullptr;
 #endif

@@ -1,13 +1,13 @@
 #ifdef NAVI_HAS_DJVU
-#include "DjVuThumbnailer.hpp"
+    #include "DjVuThumbnailer.hpp"
 
-#include "DocumentPage.hpp"
+    #include "DocumentPage.hpp"
 
-#include <QDebug>
-#include <QFile>
-#include <algorithm>
-#include <libdjvu/ddjvuapi.h>
-#include <memory>
+    #include <QDebug>
+    #include <QFile>
+    #include <algorithm>
+    #include <libdjvu/ddjvuapi.h>
+    #include <memory>
 
 namespace
 {

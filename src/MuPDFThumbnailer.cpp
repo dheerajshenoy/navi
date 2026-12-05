@@ -4,18 +4,18 @@
     #include "DocumentPage.hpp"
 
     #include <QDebug>
-    #include <algorithm>
     #include <QFileInfo>
-#include <mupdf/fitz.h>
+    #include <algorithm>
+    #include <mupdf/fitz.h>
 
-#ifdef HAVE_LIBARCHIVE
-#include <archive.h>
-#include <archive_entry.h>
-#endif
+    #ifdef HAVE_LIBARCHIVE
+        #include <archive.h>
+        #include <archive_entry.h>
+    #endif
 
 namespace
 {
-#ifdef HAVE_LIBARCHIVE
+    #ifdef HAVE_LIBARCHIVE
 // Reads a RAR/7z comic archive with libarchive and repackages its files as an
 // in-memory zip, which MuPDF's comic handler opens.
 fz_buffer *
@@ -84,7 +84,7 @@ archiveToZip(fz_context *ctx, const char *path)
     }
     return zipbuf;
 }
-#endif
+    #endif
 
 fz_document *
 openDocument(fz_context *ctx, const char *path)
@@ -94,7 +94,7 @@ openDocument(fz_context *ctx, const char *path)
     if (suffix != "cbr" && suffix != "cb7")
         return fz_open_document(ctx, path);
 
-#ifdef HAVE_LIBARCHIVE
+    #ifdef HAVE_LIBARCHIVE
     fz_buffer *zipbuf = archiveToZip(ctx, path);
     fz_stream *stm    = nullptr;
     fz_document *doc  = nullptr;
@@ -110,10 +110,10 @@ openDocument(fz_context *ctx, const char *path)
     }
     fz_catch(ctx) fz_rethrow(ctx);
     return doc;
-#else
+    #else
     fz_throw(ctx, FZ_ERROR_UNSUPPORTED,
              "built without libarchive: no RAR/7z comic support");
-#endif
+    #endif
 }
 } // namespace
 

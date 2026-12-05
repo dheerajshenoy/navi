@@ -11,9 +11,9 @@
 // Dispatches events to registered handlers.
 //
 // Safe against handlers that add or remove handlers (including themselves)
-// while an event is being emitted: dispatch() works on a snapshot, and a handler
-// removed mid-emit is not called afterwards. A handler's captured state is
-// destroyed once nothing can call it any more, so RAII captures (e.g. a Lua
+// while an event is being emitted: dispatch() works on a snapshot, and a
+// handler removed mid-emit is not called afterwards. A handler's captured state
+// is destroyed once nothing can call it any more, so RAII captures (e.g. a Lua
 // registry ref) are released on remove()/clear().
 class EventBus
 {

@@ -20,19 +20,15 @@ namespace
 class MarkHeader : public QHeaderView
 {
 public:
-    explicit MarkHeader(QWidget *parent)
-        : QHeaderView(Qt::Vertical, parent)
-    {
-    }
+    explicit MarkHeader(QWidget *parent) : QHeaderView(Qt::Vertical, parent) {}
 
 protected:
     void paintSection(QPainter *painter, const QRect &rect,
                       int logicalIndex) const override
     {
         QHeaderView::paintSection(painter, rect, logicalIndex);
-        const QVariant bg
-            = model()->headerData(logicalIndex, Qt::Vertical,
-                                  Qt::BackgroundRole);
+        const QVariant bg = model()->headerData(logicalIndex, Qt::Vertical,
+                                                Qt::BackgroundRole);
         if (bg.canConvert<QColor>() && bg.value<QColor>().isValid())
             painter->fillRect(rect, bg.value<QColor>());
     }

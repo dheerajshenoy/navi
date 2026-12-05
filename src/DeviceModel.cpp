@@ -10,9 +10,11 @@ Q_DECLARE_METATYPE(ManagedObjects)
 static QIcon
 iconForDrive(const QVariantMap &drive)
 {
-    const QString bus = drive["ConnectionBus"].toString();
-    const bool optical
-        = !drive["MediaCompatibility"].toStringList().filter("optical").isEmpty();
+    const QString bus    = drive["ConnectionBus"].toString();
+    const bool optical   = !drive["MediaCompatibility"]
+                                .toStringList()
+                                .filter("optical")
+                                .isEmpty();
     const bool removable = drive["Removable"].toBool();
 
     QString name;
@@ -108,10 +110,9 @@ DeviceModel::refresh()
         item->setData(dev, DeviceRole);
         const QString drivePath
             = qdbus_cast<QDBusObjectPath>(blk["Drive"]).path();
-        const QVariantMap drive
-            = objs.value(QDBusObjectPath(drivePath))
-                  .value("org.freedesktop.UDisks2.Drive");
-        QIcon icon = iconForDrive(drive);
+        const QVariantMap drive = objs.value(QDBusObjectPath(drivePath))
+                                      .value("org.freedesktop.UDisks2.Drive");
+        QIcon icon              = iconForDrive(drive);
         if (!isMounted)
         {
             item->setForeground(QBrush(QColor(128, 128, 128)));

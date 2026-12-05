@@ -56,7 +56,8 @@ public:
     void gotoParent(const QModelIndex &hlIndex = QModelIndex());
     void gotoChild(const QModelIndex &index = QModelIndex());
 
-    void setPath(const QString &path, const QString &select = QString(), bool addToHistory = true);
+    void setPath(const QString &path, const QString &select = QString(),
+                 bool addToHistory = true);
     QModelIndex index(int row, int column,
                       const QModelIndex &parent = QModelIndex()) const override;
     QModelIndex parent(const QModelIndex &index) const override;
@@ -157,7 +158,7 @@ private:
     QSet<QString> m_marks;      // absolute paths, kept across directories
     QSet<QString> m_markedHere; // plain names marked in m_path (for data())
     const Config &m_config;
-    Operation m_markOp              = Operation::None;
+    Operation m_markOp = Operation::None;
     QColor markColor() const;
     QFileSystemWatcher *m_fsWatcher = nullptr;
     QTimer *m_reloadTimer           = nullptr;

@@ -7,12 +7,12 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <cctype>
+#include <cfloat>
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <memory>
 #include <unordered_map>
-#include <cfloat>
-#include <climits>
 
 struct Group;
 
@@ -231,14 +231,15 @@ bindOne(lua_State *L, int spec, int action, const QString &mode)
         auto ref = std::make_shared<LuaRef>(mainThread(L),
                                             luaL_ref(L, LUA_REGISTRYINDEX));
         // Anonymous command; the "lua:" prefix keeps it out of completions
-        command = QStringLiteral("lua:") + QString::number(ref->ref) + ':'
-                  + keys;
+        command
+            = QStringLiteral("lua:") + QString::number(ref->ref) + ':' + keys;
         navi->addCommand(command, [ref](int, const QString &)
         { callRef(ref->L, ref->ref, EventData{}); });
     }
     else
     {
-        const QString text = QString::fromUtf8(lua_tostring(L, action)).trimmed();
+        const QString text
+            = QString::fromUtf8(lua_tostring(L, action)).trimmed();
         const qsizetype sp = text.indexOf(QRegularExpression("\\s"));
         command            = sp < 0 ? text : text.left(sp);
         args               = sp < 0 ? QString() : text.mid(sp).trimmed();
@@ -373,9 +374,9 @@ luaOn(lua_State *L)
     auto ref = std::make_shared<LuaRef>(mainThread(L),
                                         luaL_ref(L, LUA_REGISTRYINDEX));
 
-    const int id = naviFrom(L)->eventBus().add(
-        type, [ref](const EventData &data) { callRef(ref->L, ref->ref, data); },
-        Once);
+    const int id
+        = naviFrom(L)->eventBus().add(type, [ref](const EventData &data)
+    { callRef(ref->L, ref->ref, data); }, Once);
 
     lua_createtable(L, 0, 1);
     lua_pushinteger(L, id);

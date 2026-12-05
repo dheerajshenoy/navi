@@ -264,7 +264,7 @@ KeyHandler::reset()
 void
 KeyHandler::fire()
 {
-    const Node *node   = pick();
+    const Node *node      = pick();
     const QString command = node ? node->command : QString();
     const QString args    = node ? node->args : QString();
     const int count       = m_count.toInt();

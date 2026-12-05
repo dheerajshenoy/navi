@@ -1,5 +1,6 @@
-#include <QFileInfo>
 #include "PreviewPanel.hpp"
+
+#include <QFileInfo>
 
 #ifdef NAVI_HAS_FFMPEG
     #include "VideoThumbnailer.hpp"
@@ -250,8 +251,8 @@ PreviewPanel::initConnections()
             QTextCursor cur(m_textEdit->document());
             cur.movePosition(QTextCursor::End);
             QTextCharFormat fmt;
-            fmt.setForeground(palette().color(QPalette::Disabled,
-                                              QPalette::Text));
+            fmt.setForeground(
+                palette().color(QPalette::Disabled, QPalette::Text));
             fmt.setFontItalic(true);
             if (m_config.preview.fontSize > 0)
                 fmt.setFontPointSize(m_config.preview.fontSize);
@@ -323,7 +324,7 @@ PreviewPanel::loadImageThumbnailAsync(const QString &path)
 #ifdef NAVI_HAS_IMAGEMAGICK
     m_imageWatcher->setFuture(QtConcurrent::run([path]() -> QImage
     {
-        constexpr int targetWidth = 256;
+        constexpr int targetWidth = 1024; // same as video/PDF previews
         return imageThumbnail(path, targetWidth);
     }));
 #else

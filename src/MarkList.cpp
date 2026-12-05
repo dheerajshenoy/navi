@@ -93,18 +93,18 @@ MarkList::gotoLast()
 void
 MarkList::pageDown()
 {
-    const int step = qMax(1, m_listWidget->viewport()->height()
-                                 / qMax(1, m_listWidget->sizeHintForRow(0))
-                                 / 2);
+    const int step
+        = qMax(1, m_listWidget->viewport()->height()
+                      / qMax(1, m_listWidget->sizeHintForRow(0)) / 2);
     gotoRow(qMax(0, m_listWidget->currentRow()) + step);
 }
 
 void
 MarkList::pageUp()
 {
-    const int step = qMax(1, m_listWidget->viewport()->height()
-                                 / qMax(1, m_listWidget->sizeHintForRow(0))
-                                 / 2);
+    const int step
+        = qMax(1, m_listWidget->viewport()->height()
+                      / qMax(1, m_listWidget->sizeHintForRow(0)) / 2);
     gotoRow(qMax(0, m_listWidget->currentRow()) - step);
 }
 

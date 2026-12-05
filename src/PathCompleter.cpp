@@ -49,10 +49,10 @@ PathCompleter::update(const QString &text)
 
     if (typedDir != m_typedDir)
     {
-        m_typedDir = typedDir;
-        m_realDir  = typedDir.startsWith('~')
-                         ? QDir::homePath() + typedDir.mid(1)
-                         : typedDir;
+        m_typedDir   = typedDir;
+        m_realDir    = typedDir.startsWith('~')
+                           ? QDir::homePath() + typedDir.mid(1)
+                           : typedDir;
         m_loaded     = false;
         m_showHidden = showHidden;
         m_names.clear();
