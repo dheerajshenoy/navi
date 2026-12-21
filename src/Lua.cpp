@@ -879,8 +879,8 @@ Navi::initLuaBindings()
     // lua ---@class navi.opts.pathbar
     pathBarGroup.fields = {
 
-        // lua ---@field visible? boolean Whether the path bar is shown.
-        boolField("visible", &m_config.pathBar.visible),
+        // lua ---@field path_visible? boolean Whether the path bar is shown.
+        boolField("path_visible", &m_config.pathBar.pathVisible),
 
         // lua ---@field back_button_visible? boolean Whether the back button
         // is shown.
@@ -894,6 +894,11 @@ Navi::initLuaBindings()
         // lua ---@field up_button_visible? boolean Whether the up button is
         // shown.
         boolField("up_button_visible", &m_config.pathBar.upButtonVisible),
+
+        // lua ---@field refresh_button_visible? boolean Whether the reload
+        // button is shown.
+        boolField("refresh_button_visible",
+                  &m_config.pathBar.refreshButtonVisible),
     };
 
     // lua ---@class navi.opts.sort

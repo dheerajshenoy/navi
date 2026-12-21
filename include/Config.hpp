@@ -64,9 +64,10 @@ struct Config
 
     struct PathBar
     {
-        bool visible              = true;
+        bool pathVisible          = true;
         bool backButtonVisible    = true;
         bool forwardButtonVisible = true;
         bool upButtonVisible      = true;
+        bool refreshButtonVisible  = true;
     } pathBar;
 };

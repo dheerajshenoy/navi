@@ -26,8 +26,8 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
-#include <QFileInfo>
 #include <QDrag>
+#include <QFileInfo>
 #include <QFontMetrics>
 #include <QInputDialog>
 #include <QKeyEvent>
@@ -632,6 +632,7 @@ Navi::initShortcuts()
     for (int i = 1; i <= 9; ++i)
         m_keys->bind("<A-" + QString::number(i) + ">", "goto_tab",
                      QString::number(i));
+
     m_keys->bind("<C-t>", "new_tab");
     m_keys->bind("<C-w>", "close_tab");
     m_keys->bind("<C-d>", "page_down");
@@ -1391,8 +1392,7 @@ Navi::initCommandMap()
         if (!idx.isValid())
             return;
         const QString name = model()->data(idx, Model::NameRole).toString();
-        m_bookmarkManager->addBookmark(
-            QDir(model()->path()).filePath(name));
+        m_bookmarkManager->addBookmark(QDir(model()->path()).filePath(name));
     };
 
     m_commandMap["remove_bookmark"] = [this](int, const QString &)
@@ -1593,9 +1593,8 @@ Navi::onTabCloseRequested(int index)
         m_activeView = remaining.isEmpty() ? nullptr : remaining.first();
     }
 
-    // The mark list is a member that is shown again later: keep it alive
-    // (deleting it would leave m_markList dangling)
-    if (widget == m_markList)
+    if (widget == m_markList || widget == m_bookmarkList
+        || widget == m_deviceList)
         widget->hide();
     else
         widget->deleteLater();

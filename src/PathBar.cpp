@@ -100,11 +100,14 @@ PathBar::initUI()
     if (!m_config.pathBar.forwardButtonVisible)
         m_forwardButton->hide();
 
+    if (!m_config.pathBar.refreshButtonVisible)
+        m_refreshButton->hide();
+
     if (!m_config.pathBar.upButtonVisible)
         m_upButton->hide();
 
-    if (!m_config.pathBar.visible)
-        hide();
+    if (!m_config.pathBar.pathVisible)
+        m_pathEdit->hide();
 
     setLayout(layout);
 }
